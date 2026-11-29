@@ -16,6 +16,10 @@ class LanguageMode(str, Enum):
 
 TRANSLATIONS = {
     "en": {
+        "window_minimize": "Minimize",
+        "window_maximize": "Maximize",
+        "window_restore": "Restore",
+        "window_close": "Close",
         "image_size": "Image size: {width} × {height} px",
         "image_size_empty": "No image",
         "about_fshot": "About FShot…",
@@ -30,7 +34,8 @@ TRANSLATIONS = {
         "cancel": "Cancel",
         "dont_save": "Don't save",
         "dont_save_all": "Don't save any",
-        "more_tools": "More tools and settings",
+        "more_tools": "More tools",
+        "toolbar_settings": "Settings",
         "unsaved_tab_help": "Don't save closes this tab. Don't save any closes all image tabs in every pane without saving, and keeps the editor open.",
         "save_all": "Save all",
         "unsaved_title": "Unsaved screenshots",
@@ -202,6 +207,10 @@ TRANSLATIONS = {
         "tooltip_shortcut": "{label} ({shortcut})",
     },
     "zh_TW": {
+        "window_minimize": "最小化",
+        "window_maximize": "最大化",
+        "window_restore": "還原",
+        "window_close": "關閉",
         "image_size": "圖片尺寸：{width} × {height} 像素",
         "image_size_empty": "沒有圖片",
         "about_fshot": "關於 FShot…",
@@ -216,7 +225,8 @@ TRANSLATIONS = {
         "cancel": "取消",
         "dont_save": "不儲存",
         "dont_save_all": "全部不儲存",
-        "more_tools": "更多工具與設定",
+        "more_tools": "更多工具",
+        "toolbar_settings": "設定",
         "unsaved_tab_help": "「不儲存」只關閉此標籤；「全部不儲存」會關閉所有窗格的全部圖片標籤，捨棄未儲存變更，並保留編輯視窗。",
         "save_all": "儲存全部",
         "unsaved_title": "有尚未儲存的截圖",

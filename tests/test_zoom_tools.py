@@ -1,5 +1,5 @@
 import pytest
-from PySide6.QtCore import QTimer, Qt
+from PySide6.QtCore import QPoint, QTimer, Qt
 from PySide6.QtGui import QImage
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMenu, QPushButton, QStyle, QStyleOptionFrame, QToolBar
@@ -161,8 +161,52 @@ def test_zoom_group_separator_and_overflow(qt_app):
         assert actions[cursor_index - 1].isSeparator()
         menu = QMenu()
         window._populate_toolbar_overflow(toolbar, menu)
-        assert window.zoom_fit_action in menu.actions()
-        assert window.zoom_percent_action in menu.actions()
+        from fshot.main_window import OverflowToolButton
+        buttons = menu.findChildren(OverflowToolButton)
+        assert any(button.source_action is window.zoom_fit_action for button in buttons)
+        assert any(button.source_action is window.zoom_percent_action for button in buttons)
     finally:
+        window.hide()
+        window.deleteLater()
+
+
+def test_overflow_zoom_button_closes_group_panel_before_opening_input(qt_app):
+    from fshot.main_window import OverflowToolButton
+
+    window = EditorWindow()
+    window._add_image(QImage(100, 100, QImage.Format.Format_ARGB32), "image")
+    window.resize(420, 400)
+    window.show()
+    if qt_app.platformName() == "windows":
+        QTest.qWait(100)  # Finish native placement/DPI messages before measuring.
+    qt_app.processEvents()
+    toolbar = window.findChild(QToolBar, "editorToolbar")
+    overflow = toolbar.overflow_menu
+    observed = {}
+
+    def apply_zoom():
+        panel = QApplication.activePopupWidget()
+        try:
+            observed["overflow_closed"] = not overflow.isVisible()
+            spin = panel.findChild(ArrowSpinBox, "zoomPercentSpin")
+            observed["has_input"] = spin is not None
+            if spin is not None:
+                spin.setValue(125)
+                QTest.keyClick(spin, Qt.Key.Key_Return)
+        finally:
+            if panel is not None:
+                panel.close()
+
+    try:
+        overflow.popup(window.mapToGlobal(QPoint(0, 42)))
+        qt_app.processEvents()
+        button = next(button for button in overflow.findChildren(OverflowToolButton)
+                      if button.source_action is window.zoom_percent_action)
+        QTimer.singleShot(0, apply_zoom)
+        button.click()
+        assert observed == {"overflow_closed": True, "has_input": True}
+        assert window._current_canvas().zoom == 1.25
+    finally:
+        overflow.close()
         window.hide()
         window.deleteLater()

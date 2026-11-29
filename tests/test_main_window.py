@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
 
 from fshot import __version__
 from fshot.canvas import CANVAS_PADDING
-from fshot.main_window import _align_scrollbars_to_image
+from fshot.main_window import OverflowToolButton, _align_scrollbars_to_image
 
 
 def test_virtual_repaint_wait_is_persisted_separately_from_capture_delay(qt_app, tmp_path):
@@ -65,8 +65,10 @@ def test_screen_dropdown_and_overflow_preserve_the_mode_toggle(qt_app, tmp_path)
     window = EditorWindow(app_settings=QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat))
     window.screen_mode_validator = lambda: True
     try:
-        window.resize(1800, 600)
+        window.resize(1250, 600)
         window.show()
+        assert QTest.qWaitForWindowExposed(window)
+        QTest.qWait(100)  # Let Windows finish its initial placement/DPI messages.
         qt_app.processEvents()
         assert window.screen_mode_button.geometry().right() + 1 == window.screen_mode_dropdown.x()
         assert window.screen_mode_button.size() == QSize(34, 34)
@@ -79,8 +81,14 @@ def test_screen_dropdown_and_overflow_preserve_the_mode_toggle(qt_app, tmp_path)
         qt_app.processEvents()
         toolbar = window.findChild(QToolBar, "editorToolbar")
         window._populate_toolbar_overflow(toolbar, toolbar.overflow_menu)
-        assert window.screen_mode_action in toolbar.overflow_menu.actions()
-        assert window.screen_settings_menu.menuAction() in toolbar.overflow_menu.actions()
+        overflow_buttons = toolbar.overflow_menu.findChildren(OverflowToolButton)
+        assert any(button.source_action is window.screen_mode_action for button in overflow_buttons)
+        assert any(button.menu() is window.screen_settings_menu for button in overflow_buttons)
+        toggle = next(button for button in overflow_buttons if button.source_action is window.screen_mode_action)
+        assert toggle.isChecked()
+        toggle.click()
+        assert not window.capture_settings.virtual_screen
+        assert not window.screen_mode_action.isChecked()
         window._set_virtual_repaint_wait(0.4)
         window.screen_settings_menu.aboutToShow.emit()
         assert window.screen_settings_menu.findChild(QSpinBox, "virtualRepaintWait").value() == 400
@@ -230,7 +238,7 @@ def test_toolbar_and_icon_have_exact_outer_gaps(qt_app):
                 assert top == 4
                 assert toolbar.height() - top - button.height() == 4
             button = toolbar.widgetForAction(window.pen_action)
-            assert button.x() == 12
+            assert button.mapTo(toolbar, QPoint()).x() == 12
             image = button.grab().toImage()
             pixels = [(x, y) for y in range(image.height()) for x in range(image.width())
                       if image.pixelColor(x, y) == QColor("#ff0000")]
@@ -252,6 +260,8 @@ def test_narrow_toolbar_opens_centered_overflow_menu(qt_app):
     window._add_image(QImage(80, 60, QImage.Format.Format_ARGB32), "example.png")
     window.resize(600, 610)
     window.show()
+    if qt_app.platformName() == "windows":
+        QTest.qWait(100)  # Finish native placement/DPI messages before measuring.
     qt_app.processEvents()
     toolbar = window.findChild(QToolBar, "editorToolbar")
     extension = toolbar.findChild(QToolButton, "qt_toolbar_ext_button")
@@ -262,16 +272,22 @@ def test_narrow_toolbar_opens_centered_overflow_menu(qt_app):
 
     def choose_hidden_action():
         observed["visible"] = menu.isVisible()
-        observed["actions"] = menu.actions()
-        menu.setActiveAction(window.zoom_out_action)
-        QTest.keyClick(menu, Qt.Key.Key_Return)
+        buttons = menu.findChildren(OverflowToolButton)
+        observed["actions"] = [button.source_action for button in buttons]
+        rows = [action.defaultWidget() for action in menu.actions() if not action.isSeparator()]
+        assert len(rows) == sum(not group.isVisible() for group in toolbar.groups)
+        for row in rows:
+            assert {button.mapTo(row, QPoint()).y() for button in row.findChildren(OverflowToolButton)} == {4}
+        button = next(button for button in buttons if button.source_action is window.zoom_out_action)
+        QTest.mouseClick(button, Qt.MouseButton.LeftButton)
         menu.close()
 
     try:
         assert toolbar.height() == 42
         assert extension.isVisible()
         assert extension.height() == 34
-        assert toolbar.width() - extension.geometry().right() - 1 == 12
+        last_group = max(group.geometry().right() for group in toolbar.groups if group.isVisible())
+        assert 0 < extension.x() - last_group <= 18
         assert abs(extension.geometry().center().y() - toolbar.rect().center().y()) <= 1
         assert not toolbar.widgetForAction(window.zoom_out_action).isVisible()
         QTimer.singleShot(0, choose_hidden_action)
@@ -279,8 +295,7 @@ def test_narrow_toolbar_opens_centered_overflow_menu(qt_app):
         qt_app.processEvents()
         assert observed["visible"]
         assert window.zoom_out_action in observed["actions"]
-        assert window.theme_action in observed["actions"]
-        assert window.language_action in observed["actions"]
+        assert all(action not in observed["actions"] for action in window.settings_actions)
         assert window.pen_action not in observed["actions"]
         assert triggered == [True]
         assert toolbar.height() == 42
@@ -302,6 +317,74 @@ def test_narrow_toolbar_opens_centered_overflow_menu(qt_app):
         window.deleteLater()
         qt_app.processEvents()
         qt_app.setStyleSheet(original_stylesheet)
+
+
+def test_empty_editor_more_menu_remains_enabled_after_resize(qt_app):
+    from fshot.main_window import EditorWindow
+
+    window = EditorWindow()
+    toolbar = window.findChild(QToolBar, "editorToolbar")
+    extension = toolbar.findChild(QToolButton, "qt_toolbar_ext_button")
+    menu = window.toolbar_settings_menu
+    try:
+        for width in (600, 1100, 1800, 600):
+            window.resize(width, 610)
+            window.show()
+            qt_app.processEvents()
+            button = window.toolbar_more_button
+            assert button.isVisible()
+            assert button.isEnabled()
+            observed = []
+
+            def inspect_menu():
+                observed.append(menu.isVisible())
+                observed.append(all(action in menu.actions() for action in window.settings_actions))
+                menu.close()
+
+            QTimer.singleShot(0, inspect_menu)
+            QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+            qt_app.processEvents()
+            assert observed == [True, True]
+            if extension.isVisible():
+                assert extension.isEnabled()
+                window._populate_toolbar_overflow(toolbar, toolbar.overflow_menu)
+                assert all(action not in toolbar.overflow_menu.actions() for action in window.settings_actions)
+            for group in toolbar.groups:
+                assert all(group.widgetForAction(action).isVisible() == group.isVisible()
+                           for action in group.actions())
+            if window.chrome is not None:
+                assert button.mapTo(window.chrome, QPoint(button.width(), 0)).x() == window.chrome.buttons["minimize"].x()
+    finally:
+        window.hide()
+        window.deleteLater()
+        qt_app.processEvents()
+
+
+def test_overflowed_drawing_group_keeps_keyboard_shortcuts(qt_app):
+    from fshot.main_window import EditorWindow
+    from fshot.settings import Tool
+
+    window = EditorWindow()
+    try:
+        window._add_image(QImage(80, 60, QImage.Format.Format_ARGB32), "example.png")
+        window.resize(320, 610)
+        window.show()
+        qt_app.setActiveWindow(window)
+        qt_app.processEvents()
+        toolbar = window.findChild(QToolBar, "editorToolbar")
+        assert not toolbar.groups[0].isVisible()
+        canvas = window._current_canvas()
+        canvas.setFocus()
+        QTest.keyClick(canvas, Qt.Key.Key_L, Qt.KeyboardModifier.AltModifier)
+        qt_app.processEvents()
+        assert window.active_tool is Tool.LINE
+        QTest.keyClick(canvas, Qt.Key.Key_P, Qt.KeyboardModifier.AltModifier)
+        qt_app.processEvents()
+        assert window.active_tool is Tool.PEN
+    finally:
+        window.hide()
+        window.deleteLater()
+        qt_app.processEvents()
 
 
 def test_wide_toolbar_keeps_settings_in_more_menu(qt_app):

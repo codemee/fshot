@@ -16,6 +16,8 @@ Image drag/drop and paste use Qt `QMimeData`, `QUrl`, and clipboard APIs. On mac
 
 ### Windows
 
+The editor uses a custom toolbar title bar on Windows; other platforms retain native title bars. Verify dragging empty space, double-click maximize/restore, eight resize directions, maximized content within the work area, minimize-to-tray, unsaved confirmation on close, the icon's system menu, Windows 11 Snap Layouts on Maximize, and mixed-DPI or negative-coordinate monitors. The settings “…” stays immediately left of Minimize; narrow windows move whole tool groups into separate horizontal rows in the “>>” popup.
+
 - Global shortcuts use `RegisterHotKey` and consume `WM_HOTKEY`.
 - The toolbar keyboard icon configures the four capture shortcuts and the repeat action; Windows probes `RegisterHotKey` conflicts before applying them.
 - Repeat Previous Capture defaults to <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Q</kbd>, is configurable, and preserves the previous region or selected window/control target.

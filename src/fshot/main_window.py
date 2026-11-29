@@ -4,6 +4,7 @@ from contextlib import contextmanager
 
 import string
 import sys
+import weakref
 from ctypes import wintypes
 from collections.abc import Callable
 from pathlib import Path
@@ -177,8 +178,114 @@ class MoreToolsButton(QToolButton):
         _paint_more_tools(self)
 
 
+class OverflowToolButton(QToolButton):
+    """Mirror a toolbar button without moving its action or original widget."""
+
+    def __init__(self, source: QToolButton, menu: QMenu) -> None:
+        super().__init__()
+        self._source = weakref.ref(source)
+        action = source.defaultAction()
+        self._source_action = weakref.ref(action) if action is not None else lambda: None
+        self._overflow_menu = weakref.ref(menu)
+        self.setFixedSize(source.size())
+        self.setIconSize(source.iconSize())
+        self.setToolButtonStyle(source.toolButtonStyle())
+        self.setArrowType(source.arrowType())
+        if self.source_action is not None:
+            self.proxy_action = QAction(self)
+            self.setDefaultAction(self.proxy_action)
+            self.proxy_action.triggered.connect(self._trigger)
+            self.source_action.changed.connect(self._sync_action)
+            self._sync_action()
+        else:
+            self.setEnabled(source.isEnabled())
+            self.setToolTip(source.toolTip())
+        if source.menu() is not None:
+            self.setMenu(source.menu())
+            self.setPopupMode(source.popupMode())
+        self._sync_properties()
+
+    @property
+    def source(self):
+        return self._source()
+
+    @property
+    def source_action(self):
+        return self._source_action()
+
+    def _sync_action(self) -> None:
+        source = self.source_action
+        proxy = self.proxy_action
+        proxy.setText(source.text())
+        proxy.setToolTip(source.toolTip())
+        proxy.setIcon(source.icon())
+        proxy.setEnabled(source.isEnabled())
+        proxy.setCheckable(source.isCheckable())
+        proxy.setChecked(source.isChecked())
+
+    def _trigger(self) -> None:
+        # Close before triggering: some actions open their own settings popup.
+        self._overflow_menu().close()
+        self.source_action.trigger()
+
+    def _sync_properties(self) -> None:
+        changed = False
+        for name in ("lineToolMain", "lineToolDropdown", "lineSelected"):
+            value = self.source.property(name)
+            if self.property(name) != value:
+                self.setProperty(name, value)
+                changed = True
+        if changed:
+            self.style().unpolish(self)
+            self.style().polish(self)
+
+    def paintEvent(self, event) -> None:
+        self._sync_properties()
+        super().paintEvent(event)
+
+
 class EditorToolBar(QToolBar):
     """Use a popup for overflow while keeping the toolbar height fixed."""
+
+    def __init__(self, title):
+        super().__init__(title)
+        self.groups = []
+
+    def add_group(self):
+        group = QToolBar(self)
+        group.setObjectName("toolbarGroup")
+        group.setMovable(False)
+        group.setFloatable(False)
+        group.setIconSize(TOOLBAR_ICON_SIZE)
+        group.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        group.setFixedHeight(34)
+        group.setStyleSheet("QToolBar#toolbarGroup { padding: 0; spacing: 4px; border: 0; }")
+        if self.groups:
+            super().addSeparator()
+        self.groups.append(group)
+        super().addWidget(group)
+        return group
+
+    def actions(self):
+        # Keep the editor's action lookup independent of the group containers.
+        result = []
+        for action in super().actions():
+            widget = super().widgetForAction(action)
+            if widget in self.groups:
+                result.extend(widget.actions())
+            else:
+                result.append(action)
+        return result
+
+    def widgetForAction(self, action):
+        widget = super().widgetForAction(action)
+        if widget is not None:
+            return widget
+        for group in self.groups:
+            widget = group.widgetForAction(action)
+            if widget is not None:
+                return widget
+        return None
 
     def configure_overflow(self, populate: Callable[[QMenu], None]) -> None:
         self.overflow_menu = QMenu(self)
@@ -189,10 +296,24 @@ class EditorToolBar(QToolBar):
         extension.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         extension.setFixedHeight(TOOLBAR_BUTTON_SIZE.height())
         extension.installEventFilter(self)
+        extension.setEnabled(True)
 
     def eventFilter(self, watched, event) -> bool:
+        if event.type() == QEvent.Type.EnabledChange and not watched.isEnabled():
+            # Qt cannot represent grouped QWidgetActions in its generated menu.
+            # Our popup exposes their actions, including capture settings when
+            # no image is open, so the overflow button must remain available.
+            watched.setEnabled(True)
         if event.type() == QEvent.Type.Paint and isinstance(watched, QToolButton):
-            _paint_more_tools(watched)
+            option = QStyleOptionToolButton()
+            watched.initStyleOption(option)
+            option.text = ">>"
+            option.icon = QIcon()
+            option.arrowType = Qt.ArrowType.NoArrow
+            option.features = QStyleOptionToolButton.ToolButtonFeature.None_
+            option.toolButtonStyle = Qt.ToolButtonStyle.ToolButtonTextOnly
+            painter = QPainter(watched)
+            watched.style().drawComplexControl(QStyle.ComplexControl.CC_ToolButton, option, painter, watched)
             return True
         if event.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.KeyPress):
             # QToolBarLayout resets the extension's menu when it relayouts.
@@ -204,11 +325,23 @@ class EditorToolBar(QToolBar):
     def event(self, event) -> bool:
         result = super().event(event)
         if event.type() in (QEvent.Type.Resize, QEvent.Type.LayoutRequest, QEvent.Type.Show):
-            extension = self.findChild(QToolButton, "qt_toolbar_ext_button")
-            if extension is not None:
-                extension.move(self.width() - extension.width() - 12,
-                               (self.height() - extension.height()) // 2)
+            self._position_extension()
         return result
+
+    def _position_extension(self) -> None:
+        extension = self.findChild(QToolButton, "qt_toolbar_ext_button")
+        if extension is None:
+            return
+        # Qt reserves the right edge for overflow. Keep our button next to the
+        # last visible group instead of leaving the unused width between them.
+        right = 8
+        for action in super().actions():
+            widget = super().widgetForAction(action)
+            if widget is not None and widget.isVisible() and (widget in self.groups or action.isSeparator()):
+                right = max(right, widget.geometry().right() + 1)
+        extension.move(min(right + 4, self.width() - extension.width() - 4),
+                       (self.height() - extension.height()) // 2)
+        extension.raise_()
 
 
 def _align_scrollbars_to_image(area: QScrollArea) -> None:
@@ -350,6 +483,8 @@ class EditorWindow(QMainWindow):
         from PySide6.QtWidgets import QApplication
 
         self.theme_manager = theme_manager or ThemeManager(QApplication.instance())
+        self.custom_titlebar = sys.platform == "win32"
+        self.chrome = None
         self.language_manager = language_manager or LanguageManager()
         self.app_settings = app_settings if app_settings is not None else QSettings()
         self.setWindowIcon(camera_icon(macos=sys.platform == "darwin"))
@@ -838,6 +973,8 @@ class EditorWindow(QMainWindow):
         return False
 
     def changeEvent(self, event) -> None:
+        if event.type() == QEvent.Type.WindowStateChange and getattr(self, "chrome", None) is not None:
+            self.chrome.retranslate()
         if event.type() == event.Type.WindowStateChange and self.isMinimized():
             self.hide()
             self.hiddenByMinimize.emit()
@@ -845,6 +982,10 @@ class EditorWindow(QMainWindow):
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
+        if self.chrome is not None and QApplication.platformName() == "windows":
+            win32gui.SetWindowPos(int(self.winId()), 0, 0, 0, 0, 0,
+                                  win32con.SWP_FRAMECHANGED | win32con.SWP_NOACTIVATE
+                                  | win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_NOZORDER)
         self._update_system_menu()
 
     def _update_system_menu(self) -> None:
@@ -866,6 +1007,11 @@ class EditorWindow(QMainWindow):
     def nativeEvent(self, event_type, message):
         if sys.platform == "win32" and win32gui is not None:
             msg = wintypes.MSG.from_address(int(message))
+            chrome = getattr(self, "chrome", None)
+            if chrome is not None and QApplication.platformName() == "windows":
+                result = chrome.native_event(msg)
+                if result is not None:
+                    return result
             if msg.message == win32con.WM_SYSCOMMAND and (msg.wParam & 0xFFF0) == ABOUT_SYSTEM_COMMAND:
                 QTimer.singleShot(0, self._show_about)
                 return True, 0
@@ -901,17 +1047,18 @@ class EditorWindow(QMainWindow):
         toolbar.setIconSize(TOOLBAR_ICON_SIZE)
         # Reserve 4 px above and below the fixed-size button backgrounds.
         toolbar.setFixedHeight(TOOLBAR_BUTTON_SIZE.height() + 8)
-        self.addToolBar(Qt.ToolBarArea.TopToolBarArea, toolbar)
+        root_toolbar = toolbar
         self.toolbar_edge_spacers = []
 
         def add_edge_space() -> None:
             spacer = QWidget()
             # 4 px toolbar inset + 4 px spacer + 4 px action gap = 12 px.
             spacer.setFixedWidth(4)
-            toolbar.addWidget(spacer)
+            root_toolbar.addWidget(spacer)
             self.toolbar_edge_spacers.append(spacer)
 
         add_edge_space()
+        toolbar = root_toolbar.add_group()
         self.tool_group = QActionGroup(self)
         self.tool_group.setExclusive(True)
 
@@ -987,6 +1134,8 @@ class EditorWindow(QMainWindow):
                 toolbar.addAction(action)
         self.pen_action.setChecked(True)
 
+        toolbar = root_toolbar.add_group()
+
         self.rotate_action = QAction(tool_icon("rotate_clockwise"), "Rotate clockwise", self)
         self.rotate_action.setShortcut("Alt+C")
         self.rotate_action.triggered.connect(self.rotate_current_clockwise)
@@ -1010,38 +1159,7 @@ class EditorWindow(QMainWindow):
         self.style_action = QAction(self._style_icon(), "Line and color", self)
         self.style_action.triggered.connect(self._show_style_panel)
         toolbar.addAction(self.style_action)
-        toolbar.addSeparator()
-
-        self.undo_action = QAction(tool_icon("undo"), "Undo", self)
-        self.undo_action.setShortcut(QKeySequence.StandardKey.Undo)
-        self.undo_action.triggered.connect(lambda: self._current_canvas() and self._current_canvas().undo())
-        toolbar.addAction(self.undo_action)
-
-        self.copy_action = QAction(tool_icon("copy"), "Copy", self)
-        self.copy_action.setShortcut(QKeySequence.StandardKey.Copy)
-        self.copy_action.triggered.connect(self.copy_current)
-        toolbar.addAction(self.copy_action)
-
-        self.paste_action = QAction(self._tr("paste"), self)
-        self.paste_action.setShortcut(QKeySequence.StandardKey.Paste)
-        self.paste_action.triggered.connect(self.paste_image)
-        self.addAction(self.paste_action)
-
-        self.save_action = QAction(tool_icon("save"), "Save", self)
-        self.save_action.setShortcut(QKeySequence.StandardKey.Save)
-        self.save_action.triggered.connect(self.save_current)
-        toolbar.addAction(self.save_action)
-
-        self.save_as_action = QAction(tool_icon("save_as"), "Save As", self)
-        self.save_as_action.setShortcut(QKeySequence.StandardKey.SaveAs)
-        self.save_as_action.triggered.connect(self.save_current_as)
-        toolbar.addAction(self.save_as_action)
-
-        self.rename_action = QAction("Rename", self)
-        self.rename_action.setShortcut(QKeySequence("Return" if sys.platform == "darwin" else "F2"))
-        self.rename_action.triggered.connect(self.rename_current)
-        self.addAction(self.rename_action)
-        toolbar.addSeparator()
+        toolbar = root_toolbar.add_group()
 
         self.zoom_in_action = QAction(tool_icon("zoom_in"), "Zoom in", self)
         self.zoom_in_action.setShortcuts([QKeySequence("Ctrl++"), QKeySequence("Ctrl+=")])
@@ -1064,7 +1182,7 @@ class EditorWindow(QMainWindow):
         self.zoom_percent_action = QAction(self)
         self.zoom_percent_action.triggered.connect(self._show_zoom_panel)
         toolbar.addAction(self.zoom_percent_action)
-        toolbar.addSeparator()
+        toolbar = root_toolbar.add_group()
 
         self.cursor_action = QAction(tool_icon("cursor", checked=False), "Include cursor", self)
         self.cursor_action.setCheckable(True)
@@ -1112,10 +1230,42 @@ class EditorWindow(QMainWindow):
         )
         self._set_screen_mode(self.screen_mode_action.isChecked())
 
+        toolbar = root_toolbar.add_group()
+
+        self.undo_action = QAction(tool_icon("undo"), "Undo", self)
+        self.undo_action.setShortcut(QKeySequence.StandardKey.Undo)
+        self.undo_action.triggered.connect(lambda: self._current_canvas() and self._current_canvas().undo())
+        toolbar.addAction(self.undo_action)
+
+        self.copy_action = QAction(tool_icon("copy"), "Copy", self)
+        self.copy_action.setShortcut(QKeySequence.StandardKey.Copy)
+        self.copy_action.triggered.connect(self.copy_current)
+        toolbar.addAction(self.copy_action)
+
+        self.paste_action = QAction(self._tr("paste"), self)
+        self.paste_action.setShortcut(QKeySequence.StandardKey.Paste)
+        self.paste_action.triggered.connect(self.paste_image)
+        self.addAction(self.paste_action)
+
+        self.save_action = QAction(tool_icon("save"), "Save", self)
+        self.save_action.setShortcut(QKeySequence.StandardKey.Save)
+        self.save_action.triggered.connect(self.save_current)
+        toolbar.addAction(self.save_action)
+
+        self.save_as_action = QAction(tool_icon("save_as"), "Save As", self)
+        self.save_as_action.setShortcut(QKeySequence.StandardKey.SaveAs)
+        self.save_as_action.triggered.connect(self.save_current_as)
+        toolbar.addAction(self.save_as_action)
+
+        self.rename_action = QAction("Rename", self)
+        self.rename_action.setShortcut(QKeySequence("Return" if sys.platform == "darwin" else "F2"))
+        self.rename_action.triggered.connect(self.rename_current)
+        self.addAction(self.rename_action)
+
         self.toolbar_right_spacer = QWidget()
         self.toolbar_right_spacer.setObjectName("toolbarRightSpacer")
         self.toolbar_right_spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        toolbar.addWidget(self.toolbar_right_spacer)
+        root_toolbar.addWidget(self.toolbar_right_spacer)
 
         self.hotkey_action = QAction(tool_icon("keyboard"), "Capture shortcuts", self)
         self.hotkey_action.triggered.connect(self._show_hotkey_panel)
@@ -1125,14 +1275,20 @@ class EditorWindow(QMainWindow):
 
         self.language_action = QAction(tool_icon("language", badge="system"), "Language", self)
         self.language_action.triggered.connect(self._cycle_language)
-        self.settings_actions = (self.hotkey_action, self.theme_action, self.language_action)
+        self.settings_actions = (self.hotkey_action, self.language_action, self.theme_action)
         self.toolbar_more_button = MoreToolsButton()
         self.toolbar_more_button.setObjectName("toolbarMoreButton")
         self.toolbar_more_button.setText("…")
         self.toolbar_more_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
         self.toolbar_more_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        toolbar.addWidget(self.toolbar_more_button)
+        self.toolbar_more_button.setFixedSize(TOOLBAR_BUTTON_SIZE)
+        self.toolbar_more_button.setStyleSheet("QToolButton#toolbarMoreButton { border-radius: 8px; }")
+        self.toolbar_settings_menu = QMenu(self)
+        self.toolbar_settings_menu.setObjectName("toolbarSettingsMenu")
+        self.toolbar_settings_menu.addActions(self.settings_actions)
+        self.toolbar_more_button.setMenu(self.toolbar_settings_menu)
         add_edge_space()
+        toolbar = root_toolbar
         for action in toolbar.actions():
             button = toolbar.widgetForAction(action)
             if isinstance(button, QToolButton):
@@ -1150,42 +1306,59 @@ class EditorWindow(QMainWindow):
             TOOLBAR_BUTTON_SIZE.height(),
         )
         toolbar.configure_overflow(lambda menu: self._populate_toolbar_overflow(toolbar, menu))
-        self.toolbar_more_button.setMenu(toolbar.overflow_menu)
+        for group in toolbar.groups:
+            group.ensurePolished()
+            group.setFixedWidth(group.sizeHint().width())
+        # Keep shortcuts active even when the owning toolbar group overflows.
+        for action in toolbar.actions() + self.tool_group.actions():
+            if not action.isSeparator() and not isinstance(action, QWidgetAction):
+                self.addAction(action)
+        if self.custom_titlebar:
+            from fshot.window_chrome import WindowsChrome
+            self.chrome = WindowsChrome(self, toolbar, self.toolbar_more_button)
+            self.setMenuWidget(self.chrome)
+        else:
+            bar = QWidget(self)
+            bar.setFixedHeight(42)
+            layout = QHBoxLayout(bar)
+            layout.setContentsMargins(0, 0, 12, 0)
+            layout.setSpacing(0)
+            layout.addWidget(toolbar, 1)
+            layout.addWidget(self.toolbar_more_button)
+            self.setMenuWidget(bar)
         self._refresh_toolbar_icons()
 
     def _populate_toolbar_overflow(self, toolbar: QToolBar, menu: QMenu) -> None:
         menu.clear()
-        separator_pending = False
-        for action in toolbar.actions():
-            if action.isSeparator():
-                separator_pending = bool(menu.actions())
+        for group in toolbar.groups:
+            if group.isVisible():
                 continue
-            widget = toolbar.widgetForAction(action)
-            if (widget is self.toolbar_right_spacer or widget is self.toolbar_more_button
-                    or widget in self.toolbar_edge_spacers):
-                continue
-            if not action.isVisible() or widget is None or widget.isVisible():
-                continue
-            if separator_pending:
+            row = QToolBar(menu)
+            row.setObjectName("toolbarOverflowGroup")
+            row.setMovable(False)
+            row.setFloatable(False)
+            row.setFixedHeight(42)
+            row.setStyleSheet("QToolBar#toolbarOverflowGroup { padding: 4px; spacing: 4px; border: 0; background: transparent; }")
+            for action in group.actions():
+                if not action.isVisible():
+                    continue
+                source = group.widgetForAction(action)
+                if isinstance(source, QToolButton):
+                    row.addWidget(OverflowToolButton(source, menu))
+                elif source is not None:
+                    # Preserve split controls: main button and dropdown touch.
+                    control = QWidget()
+                    layout = QHBoxLayout(control)
+                    layout.setContentsMargins(0, 0, 0, 0)
+                    layout.setSpacing(0)
+                    for button in source.findChildren(QToolButton, options=Qt.FindChildOption.FindDirectChildrenOnly):
+                        layout.addWidget(OverflowToolButton(button, menu))
+                    row.addWidget(control)
+            if menu.actions():
                 menu.addSeparator()
-                separator_pending = False
-            if widget is self.line_tool_group:
-                # QWidgetAction's single widget cannot also be shown in a menu.
-                menu.addAction(self.line_action)
-                self.line_end_menu.setTitle(self.line_end_button.toolTip())
-                menu.addMenu(self.line_end_menu)
-            elif widget is self.shape_tool_group:
-                menu.addAction(self.rect_action)
-                self.shape_menu.setTitle(self._tr("shape_settings"))
-                menu.addMenu(self.shape_menu)
-            elif widget is self.screen_mode_group:
-                menu.addAction(self.screen_mode_action)
-                menu.addMenu(self.screen_settings_menu)
-            else:
-                menu.addAction(action)
-        if menu.actions():
-            menu.addSeparator()
-        menu.addActions(self.settings_actions)
+            entry = QWidgetAction(menu)
+            entry.setDefaultWidget(row)
+            menu.addAction(entry)
 
     def _tool_action(self, text: str, shortcut: str, tool: Tool, icon_name: str) -> QAction:
         action = QAction(tool_icon(icon_name), text, self)
@@ -2152,6 +2325,8 @@ class EditorWindow(QMainWindow):
             self.screen_settings_menu.setTitle(self._tr("virtual_repaint_wait"))
         self._update_system_menu()
         self.about_action.setText(self._tr("about_fshot"))
+        if self.chrome is not None:
+            self.chrome.retranslate()
         if self.application_menu_bar is not None:
             self.about_menu.setTitle(self._tr("help_menu"))
         self._refresh_line_end_panel()
@@ -2182,7 +2357,8 @@ class EditorWindow(QMainWindow):
             )
         )
         self.language_action.setText(self.language_action.toolTip())
-        self.toolbar_more_button.setToolTip(self._tr("more_tools"))
+        self.toolbar_more_button.setToolTip(self._tr("toolbar_settings"))
+        self.findChild(EditorToolBar, "editorToolbar").findChild(QToolButton, "qt_toolbar_ext_button").setToolTip(self._tr("more_tools"))
 
     def _is_dark_theme(self) -> bool:
         return self.theme_manager.effective_mode == ThemeMode.DARK
@@ -2227,9 +2403,6 @@ class EditorWindow(QMainWindow):
     def _toolbar_anchor(self, action: QAction) -> QPoint:
         if action in self.settings_actions:
             button = self.toolbar_more_button
-            if not button.isVisible():
-                toolbar = button.parentWidget()
-                button = toolbar.findChild(QToolButton, "qt_toolbar_ext_button")
             return button.mapTo(self, button.rect().bottomLeft())
         for toolbar in self.findChildren(QToolBar):
             widget = toolbar.widgetForAction(action)

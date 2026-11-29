@@ -50,7 +50,9 @@ When installed with `uv tool install`, FShot checks PyPI in the background at mo
 
 FShot starts with its editor hidden and remains in the system tray. Double-click the tray icon to show the editor; use the tray context menu to exit.
 
-Shortcut settings, theme, and language live in the “…” menu at the right edge of the toolbar. In narrow windows, the same menu also includes tools that no longer fit.
+On Windows, the toolbar doubles as the title bar. Drag its empty area to move the window, or double-click to maximize or restore it. The app icon opens the system menu. Hovering over Close shows a red background with a white cross; Minimize and Maximize use gray backgrounds. macOS retains its native title bar.
+
+Shortcut settings, language, and theme live in a permanent “…” menu on the right, immediately left of Minimize on Windows. Tools that no longer fit move into a separate “>>” menu as whole groups: drawing, image transforms and style, zoom, capture settings, and undo and saving. Each group occupies one row, with its tool buttons arranged horizontally.
 
 Below the toolbar, a rounded frame encloses both the tab row and image area, with aligned horizontal edges. Its top border separates the workspace from the toolbar, which has no additional bottom rule. Thin chevrons at opposite ends of the tab row scroll overflowing tabs, and a downward chevron on the right opens the tab list. Both Windows and macOS retain full tab labels. Small squares continue to mark unsaved changes.
 
