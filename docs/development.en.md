@@ -27,6 +27,12 @@ uv run pytest -q tests/test_startup_packaging.py
 
 This example targets packaging changes. Run tests relevant to the change locally, then reopen the app for manual verification. Windows and macOS CI each run the complete `uv run pytest -q` suite; a routine release does not require another local full-suite or `compileall` run. Full local testing remains useful for broad refactoring or debugging.
 
+Native macOS title-bar tests require the Cocoa backend with access to a desktop; the default offscreen run skips them. Run from a macOS terminal:
+
+```sh
+QT_QPA_PLATFORM=cocoa uv run pytest -q tests/test_macos_titlebar.py tests/test_main_window.py tests/test_zoom_tools.py
+```
+
 Run startup benchmarks only when startup or packaging changes. The build script already performs packaged version and GUI checks; do not repeat them manually for every release.
 
 ## Documentation icons

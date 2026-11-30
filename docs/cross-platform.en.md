@@ -35,6 +35,8 @@ All Windows virtual captures that move a window share a configurable repaint buf
 
 ### macOS
 
+The editor toolbar extends into the native title bar, retaining traffic-light buttons, resizing, and fullscreen behavior. `platforms/macos_titlebar.py` runs only with the Cocoa backend; other platforms and offscreen tests retain ordinary chrome. Verify alignment in light/dark themes, resizing and HiDPI; dragging and double-clicking empty space; tool clicks without window dragging; narrow-window overflow; and removal/restoration of the left inset across native fullscreen transitions.
+
 - Quartz event taps consume <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd>.
 - The shortcut listener supports user-configured <kbd>Ctrl</kbd>/<kbd>Shift</kbd>/<kbd>Option</kbd> plus <kbd>A</kbd>–<kbd>Z</kbd> combinations, persisted with `QSettings`.
 - Screen Recording permission is checked/requested.

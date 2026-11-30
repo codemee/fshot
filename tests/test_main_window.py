@@ -1,5 +1,5 @@
 from PySide6.QtCore import QPoint, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QIcon, QImage, QKeySequence, QPixmap
+from PySide6.QtGui import QColor, QIcon, QImage, QKeySequence, QPalette, QPixmap
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QPushButton,
@@ -109,6 +109,8 @@ def test_tab_overflow_controls_scroll_select_and_follow_window_width(qt_app):
             window.theme_manager.set_mode(mode)
             window.resize(900, 600)
             window.show()
+            if qt_app.platformName() == "cocoa":
+                QTest.qWait(100)  # Settle native title-bar geometry before resizing again.
             for i in range(6):
                 window._add_image(QImage(5, 5, QImage.Format.Format_ARGB32), f"26-10-29-1430{i:02d}")
                 qt_app.processEvents()
@@ -238,12 +240,13 @@ def test_toolbar_and_icon_have_exact_outer_gaps(qt_app):
                 assert top == 4
                 assert toolbar.height() - top - button.height() == 4
             button = toolbar.widgetForAction(window.pen_action)
-            assert button.mapTo(toolbar, QPoint()).x() == 12
+            assert button.mapTo(toolbar, QPoint()).x() == (78 if window.mac_titlebar is not None else 12)
             image = button.grab().toImage()
             pixels = [(x, y) for y in range(image.height()) for x in range(image.width())
                       if image.pixelColor(x, y) == QColor("#ff0000")]
-            assert (min(x for x, y in pixels), min(y for x, y in pixels)) == (7, 7)
-            assert (max(x for x, y in pixels), max(y for x, y in pixels)) == (26, 26)
+            scale = image.devicePixelRatio()
+            assert (min(x for x, y in pixels), min(y for x, y in pixels)) == (round(7 * scale),) * 2
+            assert (max(x for x, y in pixels), max(y for x, y in pixels)) == (round(27 * scale) - 1,) * 2
     finally:
         window.hide()
         window.deleteLater()
@@ -317,6 +320,38 @@ def test_narrow_toolbar_opens_centered_overflow_menu(qt_app):
         window.deleteLater()
         qt_app.processEvents()
         qt_app.setStyleSheet(original_stylesheet)
+
+
+def test_overflow_chevrons_are_visible_in_both_themes(qt_app):
+    from fshot.main_window import EditorWindow
+    from fshot.theme import ThemeMode
+
+    window = EditorWindow()
+    original_mode = window.theme_manager.mode
+    toolbar = window.findChild(QToolBar, "editorToolbar")
+    extension = toolbar.findChild(QToolButton, "qt_toolbar_ext_button")
+    window.resize(600, 610)
+    window.show()
+    try:
+        for mode in (ThemeMode.LIGHT, ThemeMode.DARK):
+            window.theme_manager.set_mode(mode)
+            qt_app.processEvents()
+            assert extension.isVisible()
+            image = extension.grab().toImage()
+            ink = extension.palette().color(QPalette.ColorRole.ButtonText)
+            # Background-only rendering must fail, including on Retina screens.
+            pixels = 0
+            for y in range(image.height()):
+                for x in range(image.width()):
+                    color = image.pixelColor(x, y)
+                    distance = sum(abs(a - b) for a, b in zip(color.getRgb()[:3], ink.getRgb()[:3]))
+                    pixels += distance < 75
+            assert pixels >= 8 * image.devicePixelRatio()
+    finally:
+        window.hide()
+        window.theme_manager.set_mode(original_mode)
+        window.deleteLater()
+        qt_app.processEvents()
 
 
 def test_empty_editor_more_menu_remains_enabled_after_resize(qt_app):

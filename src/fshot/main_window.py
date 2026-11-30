@@ -307,13 +307,26 @@ class EditorToolBar(QToolBar):
         if event.type() == QEvent.Type.Paint and isinstance(watched, QToolButton):
             option = QStyleOptionToolButton()
             watched.initStyleOption(option)
-            option.text = ">>"
+            option.text = ""
             option.icon = QIcon()
             option.arrowType = Qt.ArrowType.NoArrow
             option.features = QStyleOptionToolButton.ToolButtonFeature.None_
             option.toolButtonStyle = Qt.ToolButtonStyle.ToolButtonTextOnly
             painter = QPainter(watched)
             watched.style().drawComplexControl(QStyle.ComplexControl.CC_ToolButton, option, painter, watched)
+            # Qt's extension is only 16 points wide. Stylesheet padding leaves
+            # no room for a text label, so draw the chevrons over the background.
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.setPen(QPen(watched.palette().color(QPalette.ColorRole.ButtonText), 1.5,
+                                Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+                                Qt.PenJoinStyle.RoundJoin))
+            center = QPointF(watched.width() / 2, watched.height() / 2)
+            for offset in (-3, 3):
+                path = QPainterPath(center + QPointF(offset - 2, -4))
+                path.lineTo(center + QPointF(offset + 2, 0))
+                path.lineTo(center + QPointF(offset - 2, 4))
+                painter.drawPath(path)
+            painter.end()
             return True
         if event.type() in (QEvent.Type.MouseButtonPress, QEvent.Type.KeyPress):
             # QToolBarLayout resets the extension's menu when it relayouts.
@@ -1326,6 +1339,13 @@ class EditorWindow(QMainWindow):
             layout.addWidget(toolbar, 1)
             layout.addWidget(self.toolbar_more_button)
             self.setMenuWidget(bar)
+        self.mac_titlebar = None
+        if sys.platform == "darwin" and QApplication.platformName() == "cocoa":
+            from fshot.platforms.macos_titlebar import MacTitleBar
+
+            self.mac_titlebar = MacTitleBar(
+                self, toolbar, self.toolbar_edge_spacers, self.toolbar_right_spacer,
+            )
         self._refresh_toolbar_icons()
 
     def _populate_toolbar_overflow(self, toolbar: QToolBar, menu: QMenu) -> None:
