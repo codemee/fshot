@@ -3,7 +3,7 @@
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 
 
-LEFT_INSET = 78
+LEFT_INSET = 90
 NORMAL_INSET = 12
 
 

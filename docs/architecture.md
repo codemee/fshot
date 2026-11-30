@@ -82,7 +82,7 @@
 - `main_window.py`
   - Windows 由 `window_chrome.py` 讓 42px 工具列兼任標題列：左側 24×24 圖示置中於 32×32 點擊範圍，圖示上下各留白 9px；右側固定 46×42 的最小化、最大化／還原與關閉鈕。hover 填滿矩形，關閉紅底白字，其餘灰底；空白區可拖曳與雙擊最大化。保留原生左右下邊框，透過 `WM_NCCALCSIZE` 收回標題列，`WM_NCHITTEST` 處理縮放、拖曳及 `HTMAXBUTTON`，讓 Windows 11 貼齊版面沿用系統行為。圖示可開啟含「關於」的系統功能表；Linux 保留原生標題列，macOS 另以原生按鈕整合工具列。
   - 編輯主視窗、toolbar、多頁籤、存檔/另存、縮放、設定面板。
-  - macOS Cocoa 視窗由 `platforms/macos_titlebar.py` 整合工具列與標題列：Qt 的 `ExpandedClientAreaHint`／`NoTitleBarBackgroundHint` 保留原生視窗裝飾並延伸內容，自行處理左側 78 點留白，停用自動 safe-area 內縮。AppKit 隱藏標題文字但保留視窗標題，調整原生按鈕容器並量測按鈕中心以對齊 42 點工具列；繪製、縮放與狀態變更後同步，只有座標不同才修改。直接讀取原生 fullscreen style mask，全螢幕時恢復一般 12 點左邊距。空白處以 Qt 系統拖曳移動視窗，雙按遵循 macOS 標題列偏好。
+  - macOS Cocoa 視窗由 `platforms/macos_titlebar.py` 整合工具列與標題列：Qt 的 `ExpandedClientAreaHint`／`NoTitleBarBackgroundHint` 保留原生視窗裝飾並延伸內容，自行處理左側 90 點留白，停用自動 safe-area 內縮。AppKit 隱藏標題文字但保留視窗標題，調整原生按鈕容器並量測按鈕中心以對齊 42 點工具列；繪製、縮放與狀態變更後同步，只有座標不同才修改。直接讀取原生 fullscreen style mask，全螢幕時恢復一般 12 點左邊距。空白處以 Qt 系統拖曳移動視窗，雙按遵循 macOS 標題列偏好。
   - 縮放工具群提供放大、縮小、符合視窗與可輸入的比例顯示，並以分隔線區隔擷取設定。符合視窗依最大可用 viewport 扣除 Canvas 留白計算；各頁籤以 `zoomChanged` 同步比例文字，不修改影像與 dirty 狀態。比例按鈕寬度為三位數字加百分號與左右各 7px，顯示整數比例；輸入面板提供 1%–800%，欄位最小寬度為 110px，預留自訂增減按鈕空間。
   - 視窗標題會從已安裝套件 metadata 顯示目前版本，並在有文件時附加目前頁籤名稱。
   - 工具列使用 20px 圖示與 34px 固定按鈕，高度固定為 42px，讓按鈕上下各保留 4px 留白，避免 hover 底色貼住標籤頁；畫線按鈕旁另有 20px 寬的端點樣式下拉按鈕。
