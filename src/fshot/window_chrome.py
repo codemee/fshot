@@ -67,7 +67,7 @@ class WindowsChrome(QWidget):
         self.logo.setObjectName("titlebarIcon")
         self.logo.setFixedSize(32, 32)
         from PySide6.QtCore import QSize
-        self.logo.setIconSize(QSize(32, 32))
+        self.logo.setIconSize(QSize(24, 24))
         self.logo.setIcon(window.windowIcon())
         self.logo.setStyleSheet("padding: 0; border: 0; background: transparent;")
         self.logo.clicked.connect(self.system_menu)

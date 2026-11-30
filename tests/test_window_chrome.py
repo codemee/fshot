@@ -22,7 +22,7 @@ def test_caption_stays_visible_and_logo_has_five_pixel_vertical_padding(qt_app, 
             assert chrome.height() == 42
             assert chrome.logo.size() == QSize(32, 32)
             assert chrome.logo.y() == 5
-            assert chrome.logo.iconSize() == QSize(32, 32)
+            assert chrome.logo.iconSize() == QSize(24, 24)
             assert chrome.buttons["close"].geometry().right() == chrome.width() - 1
             for button in chrome.buttons.values():
                 assert button.isVisible()
