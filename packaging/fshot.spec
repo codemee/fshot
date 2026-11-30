@@ -25,7 +25,7 @@ analysis = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=["tkinter"],
     noarchive=False,
     optimize=0,
 )
@@ -64,6 +64,13 @@ elif sys.platform == "darwin":
         upx=False,
         console=False,
     )
+    # PyInstaller rewrites the executable's SDK to Python's (e.g. 14.2/15.0), which
+    # makes macOS 26 draw the old small traffic lights. Restore the bootloader's SDK.
+    from PyInstaller.utils import osx as osxutils
+    bootloader_sdk = osxutils.get_macos_sdk_version(executable._bootloader_file("run", ""))
+    if bootloader_sdk >= (26, 0, 0):
+        osxutils.set_macos_sdk_version(executable.name, *bootloader_sdk)
+        osxutils.sign_binary(executable.name, executable.codesign_identity, executable.entitlements_file)
     collected = COLLECT(
         executable,
         analysis.binaries,

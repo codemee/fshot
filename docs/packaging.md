@@ -43,3 +43,5 @@ uv run python scripts/build_app.py
 打包流程不使用 Authenticode、Apple Developer ID 或 notarization 憑證，因此發行檔仍可能出現 SmartScreen／Gatekeeper 提示；處理方式見各平台安裝說明。
 
 Windows ZIP 內為 `FShot/FShot.exe`、`FShot/_internal/` 與 `FShot/LICENSE`；必須完整保留。Windows 與 macOS 建置後都從暫存工作目錄執行版本入口與 Qt GUI 自我檢查；不註冊快捷鍵或使用使用者設定。任一檢查失敗就停止產生成品。單檔比較基準可用 `uv run python scripts/build_app.py --windows-layout onefile` 建置；不作為預設發行產物。啟動量測見 [啟動效能](startup-performance.md)。
+
+macOS 紅黃綠按鈕大小取決於最終執行檔的 SDK：PyInstaller 會把它改成 Python 的 SDK（uv Python 為 14.2／15.0），macOS 26 因此畫出舊版小按鈕。`packaging/fshot.spec` 在 EXE 之後若 bootloader 的 SDK ≥ 26 就恢復並重新簽章，並排除 Tk 以確保安全。確認方式：`xcrun vtool -show-build dist/FShot.app/Contents/MacOS/FShot`（應為 sdk 26.x）。升級 PyInstaller 時須重新檢查。
