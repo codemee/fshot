@@ -928,7 +928,7 @@ class EditorWindow(QMainWindow):
         apply_button.clicked.connect(apply_zoom)
         menu.submitted.connect(apply_zoom)
         percent.setFocus()
-        menu.exec(self.mapToGlobal(self._toolbar_anchor(self.zoom_percent_action)))
+        menu.exec(self.zoom_percent_button.mapToGlobal(QPoint(0, 0)) - QPoint(0, menu.sizeHint().height()))
         menu.deleteLater()
 
     def rotate_current_clockwise(self) -> None:
@@ -1172,29 +1172,41 @@ class EditorWindow(QMainWindow):
         self.style_action = QAction(self._style_icon(), "Line and color", self)
         self.style_action.triggered.connect(self._show_style_panel)
         toolbar.addAction(self.style_action)
-        toolbar = root_toolbar.add_group()
-
         self.zoom_in_action = QAction(tool_icon("zoom_in"), "Zoom in", self)
         self.zoom_in_action.setShortcuts([QKeySequence("Ctrl++"), QKeySequence("Ctrl+=")])
         self.zoom_in_action.triggered.connect(self.zoom_in)
-        toolbar.addAction(self.zoom_in_action)
 
         self.zoom_out_action = QAction(tool_icon("zoom_out"), "Zoom out", self)
         self.zoom_out_action.setShortcuts([QKeySequence("Ctrl+-")])
         self.zoom_out_action.triggered.connect(self.zoom_out)
-        toolbar.addAction(self.zoom_out_action)
 
         self.zoom_reset_action = QAction("Reset zoom", self)
-        self.zoom_reset_action.setShortcut(QKeySequence("Ctrl+0"))
+        self.zoom_reset_action.setShortcut(QKeySequence("Ctrl+Alt+0"))
         self.zoom_reset_action.triggered.connect(self.zoom_reset)
         self.addAction(self.zoom_reset_action)
 
         self.zoom_fit_action = QAction(tool_icon("zoom_fit"), self._tr("zoom_fit"), self)
+        self.zoom_fit_action.setShortcut(QKeySequence("Ctrl+0"))
         self.zoom_fit_action.triggered.connect(self.zoom_fit)
-        toolbar.addAction(self.zoom_fit_action)
         self.zoom_percent_action = QAction(self)
         self.zoom_percent_action.triggered.connect(self._show_zoom_panel)
-        toolbar.addAction(self.zoom_percent_action)
+        self.zoom_status = QWidget()
+        self.zoom_status.setObjectName("zoomStatusGroup")
+        self.zoom_status.setStyleSheet("QToolButton { padding: 2px; }")
+        zoom_layout = QHBoxLayout(self.zoom_status)
+        zoom_layout.setContentsMargins(0, 0, 0, 0)
+        zoom_layout.setSpacing(2)
+        for action in (self.zoom_in_action, self.zoom_out_action, self.zoom_fit_action, self.zoom_percent_action):
+            button = QToolButton(self.zoom_status)
+            button.setAutoRaise(True)
+            button.setIconSize(QSize(16, 16))
+            button.setFixedSize(24, 24)
+            button.setDefaultAction(action)
+            zoom_layout.addWidget(button)
+            self.addAction(action)
+            if action is self.zoom_percent_action:
+                self.zoom_percent_button = button
+        self.statusBar().addPermanentWidget(self.zoom_status)
         toolbar = root_toolbar.add_group()
 
         self.cursor_action = QAction(tool_icon("cursor", checked=False), "Include cursor", self)
@@ -1307,7 +1319,6 @@ class EditorWindow(QMainWindow):
             if isinstance(button, QToolButton):
                 button.setFixedSize(TOOLBAR_BUTTON_SIZE)
         self.line_button.setFixedSize(TOOLBAR_BUTTON_SIZE)
-        self.zoom_percent_button = toolbar.widgetForAction(self.zoom_percent_action)
         # Reserve three digits and a percent sign, with the same 7 px per side
         # (6 px padding + 1 px border) as the icon buttons.
         metrics = self.zoom_percent_button.fontMetrics()

@@ -271,7 +271,7 @@ def test_narrow_toolbar_opens_centered_overflow_menu(qt_app):
     menu = toolbar.overflow_menu
     observed = {}
     triggered = []
-    window.zoom_out_action.triggered.connect(lambda: triggered.append(True))
+    window.copy_action.triggered.connect(lambda: triggered.append(True))
 
     def choose_hidden_action():
         observed["visible"] = menu.isVisible()
@@ -281,7 +281,7 @@ def test_narrow_toolbar_opens_centered_overflow_menu(qt_app):
         assert len(rows) == sum(not group.isVisible() for group in toolbar.groups)
         for row in rows:
             assert {button.mapTo(row, QPoint()).y() for button in row.findChildren(OverflowToolButton)} == {4}
-        button = next(button for button in buttons if button.source_action is window.zoom_out_action)
+        button = next(button for button in buttons if button.source_action is window.copy_action)
         QTest.mouseClick(button, Qt.MouseButton.LeftButton)
         menu.close()
 
@@ -292,12 +292,12 @@ def test_narrow_toolbar_opens_centered_overflow_menu(qt_app):
         last_group = max(group.geometry().right() for group in toolbar.groups if group.isVisible())
         assert 0 < extension.x() - last_group <= 18
         assert abs(extension.geometry().center().y() - toolbar.rect().center().y()) <= 1
-        assert not toolbar.widgetForAction(window.zoom_out_action).isVisible()
+        assert not toolbar.widgetForAction(window.copy_action).isVisible()
         QTimer.singleShot(0, choose_hidden_action)
         QTest.mouseClick(extension, Qt.MouseButton.LeftButton)
         qt_app.processEvents()
         assert observed["visible"]
-        assert window.zoom_out_action in observed["actions"]
+        assert window.copy_action in observed["actions"]
         assert all(action not in observed["actions"] for action in window.settings_actions)
         assert window.pen_action not in observed["actions"]
         assert triggered == [True]

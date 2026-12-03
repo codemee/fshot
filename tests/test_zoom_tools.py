@@ -1,6 +1,6 @@
 import pytest
 from PySide6.QtCore import QPoint, QTimer, Qt
-from PySide6.QtGui import QImage
+from PySide6.QtGui import QImage, QKeySequence
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QMenu, QPushButton, QStyle, QStyleOptionFrame, QToolBar
 
@@ -149,7 +149,7 @@ def test_zoom_input_has_space_for_visible_digits_and_suffix(qt_app, mode, point_
         window.deleteLater()
 
 
-def test_zoom_group_separator_and_overflow(qt_app):
+def test_zoom_controls_stay_in_status_bar_at_narrow_width(qt_app):
     window = EditorWindow()
     window._add_image(QImage(100, 100, QImage.Format.Format_ARGB32), "image")
     window.resize(420, 400)
@@ -163,16 +163,17 @@ def test_zoom_group_separator_and_overflow(qt_app):
         window._populate_toolbar_overflow(toolbar, menu)
         from fshot.main_window import OverflowToolButton
         buttons = menu.findChildren(OverflowToolButton)
-        assert any(button.source_action is window.zoom_fit_action for button in buttons)
-        assert any(button.source_action is window.zoom_percent_action for button in buttons)
+        assert not any(button.source_action in (window.zoom_fit_action, window.zoom_percent_action) for button in buttons)
+        assert window.statusBar().isAncestorOf(window.zoom_status)
+        assert window.zoom_status.isVisible()
+        assert window.zoom_percent_button.isVisible()
+        assert window.zoom_status.geometry().right() > window.image_size_label.geometry().right()
     finally:
         window.hide()
         window.deleteLater()
 
 
-def test_overflow_zoom_button_closes_group_panel_before_opening_input(qt_app):
-    from fshot.main_window import OverflowToolButton
-
+def test_status_zoom_button_opens_input_above_status_bar(qt_app):
     window = EditorWindow()
     window._add_image(QImage(100, 100, QImage.Format.Format_ARGB32), "image")
     window.resize(420, 400)
@@ -180,14 +181,12 @@ def test_overflow_zoom_button_closes_group_panel_before_opening_input(qt_app):
     if qt_app.platformName() == "windows":
         QTest.qWait(100)  # Finish native placement/DPI messages before measuring.
     qt_app.processEvents()
-    toolbar = window.findChild(QToolBar, "editorToolbar")
-    overflow = toolbar.overflow_menu
     observed = {}
 
     def apply_zoom():
         panel = QApplication.activePopupWidget()
         try:
-            observed["overflow_closed"] = not overflow.isVisible()
+            observed["above_status"] = panel.geometry().bottom() <= window.zoom_percent_button.mapToGlobal(QPoint(0, 0)).y()
             spin = panel.findChild(ArrowSpinBox, "zoomPercentSpin")
             observed["has_input"] = spin is not None
             if spin is not None:
@@ -198,15 +197,48 @@ def test_overflow_zoom_button_closes_group_panel_before_opening_input(qt_app):
                 panel.close()
 
     try:
-        overflow.popup(window.mapToGlobal(QPoint(0, 42)))
-        qt_app.processEvents()
-        button = next(button for button in overflow.findChildren(OverflowToolButton)
-                      if button.source_action is window.zoom_percent_action)
         QTimer.singleShot(0, apply_zoom)
-        button.click()
-        assert observed == {"overflow_closed": True, "has_input": True}
+        window.zoom_percent_button.click()
+        assert observed == {"above_status": True, "has_input": True}
         assert window._current_canvas().zoom == 1.25
     finally:
-        overflow.close()
+        window.hide()
+        window.deleteLater()
+
+
+@pytest.mark.parametrize("width", [420, 1100])
+def test_zoom_shortcuts_preserve_numbered_tab_navigation(qt_app, tmp_path, width):
+    window = EditorWindow()
+    window.resize(width, 500)
+    image = QImage(3000, 2000, QImage.Format.Format_ARGB32)
+    for name in ("first", "second"):
+        window._add_image(image, name, path=tmp_path / f"{name}.png", dirty=False)
+    window.activateWindow()
+    qt_app.processEvents()
+
+    def press(keys):
+        canvas = window._current_canvas()
+        canvas.setFocus()
+        QTest.keySequence(canvas, QKeySequence(keys))
+        qt_app.processEvents()
+
+    try:
+        press("Ctrl+0")
+        second = window._current_canvas()
+        assert second.zoom < 1
+        press("Ctrl+Alt+0")
+        assert second.zoom == 1
+        assert window.tabs.currentIndex() == 1
+        press("Ctrl+1")
+        assert window.tabs.currentIndex() == 0
+        press("Ctrl+0")
+        first = window._current_canvas()
+        assert first.zoom < 1
+        assert not window._current_doc().is_dirty
+        assert first.image.size() == image.size()
+        press("Ctrl+2")
+        assert window.tabs.currentIndex() == 1
+        assert second.zoom == 1
+    finally:
         window.hide()
         window.deleteLater()

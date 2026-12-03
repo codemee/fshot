@@ -82,6 +82,8 @@ Linux is not currently a primary target. X11 and Wayland differ substantially in
 
 ## Manual Acceptance Checklist
 
+Check the zoom in/out, Fit to window, and percentage controls on the right of the status bar at narrow widths, different DPI settings, and in both themes. The percentage panel opens above the status bar. Windows uses Ctrl+0 to fit and Ctrl+Alt+0 for 100%; macOS uses ⌘+0 and ⌘+Option+0. Ctrl+1–9 (⌘+1–9 on macOS) still selects tabs, and the left side continues showing image dimensions.
+
 - Shortcuts trigger capture and are not forwarded to the focused application.
 - The shortcut panel opens with the active values; **Use defaults** changes only the pending panel values, OK applies and persists them, and Cancel leaves the active settings unchanged.
 - On macOS, custom <kbd>Ctrl</kbd>/<kbd>Shift</kbd>/<kbd>Option</kbd> plus letter combinations trigger the intended capture mode and remain configured after restart.

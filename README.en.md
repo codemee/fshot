@@ -52,7 +52,7 @@ FShot starts with its editor hidden and remains in the system tray. Double-click
 
 On Windows, the toolbar doubles as the title bar. Drag its empty area to move the window, or double-click to maximize or restore it. The app icon opens the system menu. Hovering over Close shows a red background with a white cross; Minimize and Maximize use gray backgrounds.
 
-Shortcut settings, language, and theme live in a permanent “…” menu on the right, immediately left of Minimize on Windows. Tools that no longer fit move into a separate “>>” menu as whole groups: drawing, image transforms and style, zoom, capture settings, and undo and saving. Each group occupies one row, with its tool buttons arranged horizontally.
+Shortcut settings, language, and theme live in a permanent “…” menu on the right, immediately left of Minimize on Windows. Tools that no longer fit move into a separate “>>” menu as whole groups: drawing, image transforms and style, capture settings, and undo and saving. Each group occupies one row, with its tool buttons arranged horizontally. Zoom controls stay on the right of the status bar.
 
 On macOS, the toolbar shares the title bar with the native traffic-light buttons. Drag empty toolbar space to move the window; double-clicking follows the system title-bar preference. Fullscreen mode removes the space reserved for the window buttons.
 
@@ -62,7 +62,7 @@ The theme menu item cycles through Follow System, Light, and Dark. Dark mode use
 
 Selected state buttons use the hover background and accent-colored icons: blue in light mode and lime in dark mode, making active tools and options easy to identify.
 
-The zoom group provides zoom in, zoom out, Fit to window, and the current percentage. Click the percentage to see its current value and enter 1%–800%, then press Enter or Apply. Each tab retains its own scale; `Ctrl+0` resets it to 100%. Zoom only changes the display, leaving image content unchanged. A separator divides zoom tools from capture options such as Include cursor.
+The controls on the right of the status bar provide zoom in, zoom out, Fit to window, and the current percentage. Click the percentage to see its current value and enter 1%–800%, then press Enter or Apply. Each tab retains its own scale; `Ctrl+0` fits the image to the window and `Ctrl+Alt+0` resets it to 100% (`⌘+0` / `⌘+Option+0` on macOS). Zoom only changes the display, leaving image content unchanged. Zoom controls remain visible on the right of the status bar.
 
 The keyboard icon opens the global shortcut settings for all four capture modes plus Repeat Previous Capture. Each shortcut can use <kbd>Ctrl</kbd>, <kbd>Shift</kbd>, <kbd>Option</kbd>/<kbd>Alt</kbd>, and an <kbd>A</kbd>–<kbd>Z</kbd> letter; <kbd>Shift</kbd> must be combined with <kbd>Ctrl</kbd> or <kbd>Option</kbd>/<kbd>Alt</kbd>. **Use defaults** restores the five default combinations in the panel. Changes are persisted only after OK successfully registers every shortcut; Cancel keeps the active settings unchanged.
 
@@ -106,7 +106,8 @@ The leading editor-tool group can also rotate the current image 90° clockwise o
 - <kbd>Alt</kbd>+<kbd>V</kbd>: Flip vertically
 - <kbd>Ctrl</kbd>+<kbd>+</kbd> / <kbd>Ctrl</kbd>+<kbd>=</kbd>: Zoom in
 - <kbd>Ctrl</kbd>+<kbd>-</kbd>: Zoom out
-- <kbd>Ctrl</kbd>+<kbd>0</kbd>: Reset zoom
+- <kbd>Ctrl</kbd>+<kbd>0</kbd>: Fit to window
+- <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>0</kbd>: Reset zoom to 100%
 - <kbd>F2</kbd>: Rename the current saved file directly in its tab (<kbd>Return</kbd> on macOS)
 
 You can also double-click the name of a saved tab to rename it. The original file extension is preserved.
