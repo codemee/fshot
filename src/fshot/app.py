@@ -9,6 +9,7 @@ from pathlib import Path
 
 from PySide6.QtCore import (
     QAbstractNativeEventFilter,
+    QEvent,
     QObject,
     QSettings,
     QStandardPaths,
@@ -212,13 +213,37 @@ class FShotApplication(QObject):
         self.window.configure_hotkeys(self.hotkeys, self._validate_hotkeys, self._apply_hotkeys)
         self._register_hotkeys()
 
+    def _sync_dock_icon(self) -> None:
+        if sys.platform != "darwin":
+            return
+        try:
+            from fshot.platforms.macos import set_dock_icon_visible
+
+            set_dock_icon_visible(self.window.isVisible())
+        except Exception:  # pragma: no cover - best effort
+            pass
+
+    def eventFilter(self, obj, event) -> bool:
+        if (sys.platform == "darwin" and obj is self.window
+                and event.type() in (QEvent.Type.Show, QEvent.Type.Hide)):
+            # Debounce so brief hide/show (e.g. during capture) doesn't flicker.
+            self._dock_timer.start()
+        return False
+
     def run(self) -> int:
+        if sys.platform == "darwin":
+            self._dock_timer = QTimer(self.window)
+            self._dock_timer.setSingleShot(True)
+            self._dock_timer.setInterval(300)
+            self._dock_timer.timeout.connect(self._sync_dock_icon)
+            self.window.installEventFilter(self)
         self.tray.show()
         mark_startup("tray_ready")
         QTimer.singleShot(0, lambda: mark_startup("event_loop_ready"))
         if "--startup-probe" in sys.argv:
             QTimer.singleShot(100, self._shutdown)
         self.window.hide()
+        self._sync_dock_icon()
         if not self.packaged:
             QTimer.singleShot(0, self._show_pending_update_result)
         QTimer.singleShot(5000, self._start_automatic_update_check)

@@ -81,6 +81,9 @@ def tray_icon(*, macos: bool = False) -> QIcon:
     icon = QIcon()
     for size in (16, 20, 24, 32, 48, 64):
         icon.addPixmap(_camera_pixmap(size, tray=True, macos=macos))
+    if macos:
+        # Template image: macOS tints the alpha shape for light/dark menu bars.
+        icon.setIsMask(True)
     return icon
 
 
@@ -119,7 +122,7 @@ def _camera_pixmap(size: int, tray: bool, macos: bool = False) -> QPixmap:
         painter.scale(0.64, 0.64)
         painter.translate(-size / 2, -size / 2)
     scale = size / 64
-    painter.setBrush(CAMERA_INK)
+    painter.setBrush(QColor(0, 0, 0) if tray and macos else CAMERA_INK)
     painter.setPen(Qt.PenStyle.NoPen)
     if tray and macos:
         # macOS menu-bar slots are shorter than Windows tray slots. Use a
@@ -144,6 +147,15 @@ def _camera_pixmap(size: int, tray: bool, macos: bool = False) -> QPixmap:
         radius = 7
     painter.drawRoundedRect(_rect(*body, scale), radius * scale, radius * scale)
     painter.drawRect(_rect(*top, scale))
+    if tray and macos:
+        # Monochrome menu-bar glyph: black silhouette, lens ring cut out.
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear)
+        painter.drawEllipse(_rect(*outer_lens, scale))
+        painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+        painter.setBrush(QColor(0, 0, 0))
+        painter.drawEllipse(_rect(*inner_lens, scale))
+        painter.end()
+        return pixmap
     painter.setBrush(QColor("#f8f9fa"))
     painter.drawEllipse(_rect(*outer_lens, scale))
     painter.setBrush(BLUE)

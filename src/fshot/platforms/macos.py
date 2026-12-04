@@ -17,6 +17,14 @@ def _frameworks():
     return AppKit, Quartz
 
 
+def set_dock_icon_visible(visible: bool) -> None:
+    """Show the Dock icon only while a window is visible (menu-bar agent otherwise)."""
+    appkit, _quartz = _frameworks()
+    policy = (appkit.NSApplicationActivationPolicyRegular if visible
+              else appkit.NSApplicationActivationPolicyAccessory)
+    appkit.NSApplication.sharedApplication().setActivationPolicy_(policy)
+
+
 def screen_recording_allowed(request: bool = False) -> bool:
     _appkit, quartz = _frameworks()
     if request and hasattr(quartz, "CGRequestScreenCaptureAccess"):
