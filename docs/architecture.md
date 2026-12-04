@@ -129,7 +129,7 @@
   - 一般設計筆畫為 1px，48px 圖源中為 2px，縮至 20px 後約為 0.83px。保留抗鋸齒，改由 Qt 重採樣，不再逐 DPI 繪製或對齊最終像素；高 DPI 也共用 48px 圖源。鏡射中線使用兩段較長細線並增加兩側留白；跟隨系統配色維持左右半圓填色。
   - 語言字形依字型的實際像素邊界裁去空白後置中，「中」與「A」分別使用一般圖案範圍的 87.5% 與 80%，在 20px 顯示區約為 14px 與 12.5px。
   - 工作列與系統匣相機圖示分別調整透明邊距，並提供 16–64px 多解析度 pixmap；macOS 選單列另使用接近正方形的相機配置填滿有限高度，讓各平台顯示槽位維持清楚且一致的視覺占比。
-  - macOS 應用程式與封裝圖示共用 `camera_icon(macos=True)`，將相機以 84% 比例置中，增加 Dock 圖示留白；輸出畫布解析度、Windows 工作列與選單列圖示不變。
+  - macOS 應用程式與封裝圖示共用 `camera_icon(macos=True)`：相機置於 Apple 範本圓角方塊（1024 中的 824 px）上，風格與 Finder、地圖一致。封裝後的 `.app` 不在執行時覆蓋 `.icns`，Dock 圖示在任何狀態下大小固定；Windows 工作列與選單列圖示不變。
 
 - `settings.py`
   - `CaptureMode`、`Tool`、`LineEndStyle`、`CaptureSettings`、`DrawingSettings`。

@@ -221,6 +221,7 @@ class RegionSelector(QWidget):
             | Qt.WindowType.Tool
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_MacAlwaysShowToolWindow)
         self.setCursor(Qt.CursorShape.CrossCursor)
         self.setMouseTracking(True)
         self.setGeometry(_virtual_screen_rect())
@@ -690,7 +691,7 @@ class CaptureService:
 
     def _rect_for_mode(self, mode: CaptureMode) -> CaptureRect | None:
         if mode == CaptureMode.FULLSCREEN:
-            return self._current_screen_rect() if sys.platform == "win32" else self._fullscreen_rect()
+            return self._current_screen_rect()
         if mode == CaptureMode.ACTIVE_WINDOW:
             return self._active_window_rect() or self._fullscreen_rect()
         return None
@@ -721,8 +722,18 @@ class CaptureService:
         selectors = self._screen_selectors(frozen_desktop)
         try:
             selector = selectors[0]
+            if sys.platform == "darwin":
+                # A tray/hotkey-driven app is not frontmost; without activation
+                # the overlay never receives the first click.
+                try:
+                    from AppKit import NSApplication
+
+                    NSApplication.sharedApplication().activateIgnoringOtherApps_(True)
+                except Exception:
+                    pass
             for overlay in selectors:
                 overlay.show()
+                _raise_above_dock(overlay)
             cursor_screen = QGuiApplication.screenAt(QCursor.pos())
             selector = next((overlay for overlay in selectors if overlay.screen() == cursor_screen), selector)
             selector.raise_()
@@ -755,9 +766,11 @@ class CaptureService:
             overlay.deleteLater()
 
     def _screen_selectors(self, frozen_desktop: Image.Image | None, factory=RegionSelector):
+        desktop = self._fullscreen_rect()
+        if sys.platform == "darwin" and factory is RegionSelector:
+            return self._macos_screen_selectors(frozen_desktop, factory, desktop)
         if sys.platform != "win32" or win32api is None:
             return [factory(frozen_desktop)]
-        desktop = self._fullscreen_rect()
         native_monitors = {}
         for handle, _dc, _rect in win32api.EnumDisplayMonitors():
             info = win32api.GetMonitorInfo(handle)
@@ -808,6 +821,33 @@ class CaptureService:
             overlay.peers = selectors
             if isinstance(overlay, WindowSelector):
                 overlay._uia_target_cache = selectors[0]._uia_target_cache
+        return selectors
+
+    @staticmethod
+    def _macos_screen_selectors(frozen_desktop, factory, desktop: CaptureRect):
+        """One overlay per display: macOS cannot span a window across displays.
+
+        Qt and mss both use top-left global points on macOS, so a screen's
+        geometry indexes straight into the frozen desktop image.
+        """
+        selectors = []
+        desktop_rect = QRect(desktop.left, desktop.top, desktop.width, desktop.height)
+        for screen in QGuiApplication.screens():
+            geometry = screen.geometry()
+            snapshot = None
+            if frozen_desktop is not None:
+                left, top = geometry.x() - desktop.left, geometry.y() - desktop.top
+                snapshot = frozen_desktop.crop((left, top, left + geometry.width(), top + geometry.height()))
+            overlay = factory(snapshot)
+            overlay.native_desktop = desktop_rect
+            overlay.winId()
+            overlay.windowHandle().setScreen(screen)
+            overlay.setGeometry(geometry)
+            selectors.append(overlay)
+        if not selectors:
+            return [factory(frozen_desktop)]
+        for overlay in selectors:
+            overlay.peers = selectors
         return selectors
 
     def _active_window_rect(self) -> CaptureRect | None:
@@ -882,6 +922,7 @@ class CaptureService:
             QApplication.processEvents()
             for overlay in selectors:
                 overlay.show()
+                _raise_above_dock(overlay)
             cursor_screen = QGuiApplication.screenAt(QCursor.pos())
             selector = next((overlay for overlay in selectors if overlay.screen() == cursor_screen), selectors[0])
             selector.raise_()
@@ -1452,6 +1493,21 @@ def _handle_value(handle: object) -> int:
     value = int(handle)
     bits = sizeof(c_void_p) * 8
     return value & ((1 << bits) - 1)
+
+
+def _raise_above_dock(widget: QWidget) -> None:
+    """Lift an overlay above the (auto-hide) Dock and menu bar on macOS."""
+    if sys.platform != "darwin":
+        return
+    try:
+        import objc
+
+        view = objc.objc_object(c_void_p=int(widget.winId()))
+        window = view.window()
+        if window is not None:
+            window.setLevel_(1000)  # NSScreenSaverWindowLevel
+    except Exception:
+        pass
 
 
 def _virtual_screen_rect() -> QRect:

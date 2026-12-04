@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QLineF, QPoint, QPointF, QRect, QRectF, Qt
-from PySide6.QtGui import QColor, QFontInfo, QFontMetrics, QIcon, QImage, QPainter, QPainterPath, QPen, QPolygonF, QPixmap
+from PySide6.QtGui import QColor, QFontInfo, QFontMetrics, QIcon, QImage, QLinearGradient, QPainter, QPainterPath, QPen, QPolygonF, QPixmap
 
 from fshot.theme import DARK_COLORS
 
@@ -84,15 +84,39 @@ def tray_icon(*, macos: bool = False) -> QIcon:
     return icon
 
 
+def _draw_macos_squircle(painter: QPainter, size: int) -> None:
+    import math
+
+    side = size * 824 / 1024
+    margin = (size - side) / 2
+    n = 5.0
+    path = QPainterPath()
+    for i in range(361):
+        t = 2 * math.pi * i / 360
+        c, s_ = math.cos(t), math.sin(t)
+        x = math.copysign(abs(c) ** (2 / n), c)
+        y = math.copysign(abs(s_) ** (2 / n), s_)
+        point = (margin + (x + 1) / 2 * side, margin + (y + 1) / 2 * side)
+        path.moveTo(*point) if i == 0 else path.lineTo(*point)
+    path.closeSubpath()
+    gradient = QLinearGradient(0, margin, 0, margin + side)
+    gradient.setColorAt(0, QColor(250, 252, 254))
+    gradient.setColorAt(1, QColor(214, 224, 234))
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(gradient)
+    painter.drawPath(path)
+
+
 def _camera_pixmap(size: int, tray: bool, macos: bool = False) -> QPixmap:
     pixmap = QPixmap(size, size)
     pixmap.fill(Qt.GlobalColor.transparent)
     painter = _painter(pixmap)
     if macos and not tray:
-        # Give the freestanding camera more breathing room in the Dock.
-        # Keep the canvas resolution and menu-bar artwork unchanged.
+        # macOS does not mask icons: draw the Apple-template squircle (824/1024
+        # of the canvas) with the camera on it, matching Finder or Maps.
+        _draw_macos_squircle(painter, size)
         painter.translate(size / 2, size / 2)
-        painter.scale(0.84, 0.84)
+        painter.scale(0.64, 0.64)
         painter.translate(-size / 2, -size / 2)
     scale = size / 64
     painter.setBrush(CAMERA_INK)
