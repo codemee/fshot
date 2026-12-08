@@ -251,6 +251,10 @@ class FShotApplication(QObject):
         QTimer.singleShot(5000, self._start_automatic_update_check)
         if sys.platform == "win32" and not self.window.capture_settings.virtual_screen:
             QTimer.singleShot(8000, self._release_stale_virtual_display)
+        if sys.platform in {"win32", "darwin"} and self.window.capture_settings.virtual_screen:
+            # Virtual mode is saved, but the display was disconnected on exit: reconnect now so the
+            # first capture finds it, and fall back to physical mode if that is impossible.
+            QTimer.singleShot(1500, self._reconnect_saved_virtual_mode)
         return self.app.exec()
 
     def _release_stale_virtual_display(self) -> None:
@@ -349,7 +353,17 @@ class FShotApplication(QObject):
         Best effort and UAC-free; the driver stays installed and the display is
         reconnected the next time virtual capture needs it.
         """
-        if sys.platform != "win32" or self._capture_in_progress:
+        if self._capture_in_progress:
+            return
+        if sys.platform == "darwin":
+            try:
+                from fshot.platforms.macos_virtual_setup import disconnect_display
+
+                disconnect_display(self.window, self.window.app_settings)
+            except Exception:
+                traceback.print_exc()
+            return
+        if sys.platform != "win32":
             return
         try:
             from fshot import virtual_display_power as power
@@ -358,8 +372,10 @@ class FShotApplication(QObject):
         except Exception:
             traceback.print_exc()
 
-    def _restore_virtual_display_for_capture(self) -> bool:
+    def _restore_virtual_display_for_capture(self, report: bool = True) -> bool:
         """Virtual mode is saved across launches, but the display is disconnected on exit."""
+        if sys.platform == "darwin":
+            return self._restore_mac_virtual_display(report)
         if sys.platform != "win32":
             return True
         from fshot.virtual_screen import displays
@@ -367,11 +383,47 @@ class FShotApplication(QObject):
         try:
             if any(display.is_virtual for display in displays()):
                 return True
-            self._reconnect_virtual_display()
+            reconnected = self._reconnect_virtual_display()
         except Exception as exc:
-            self._show_capture_error(exc)
+            self._report_restore_error(exc, report)
             return False
-        return True  # a still-missing display is reported by the capture itself
+        # When capturing, a still-missing display is reported by the capture itself.
+        return reconnected or report
+
+    def _reconnect_saved_virtual_mode(self) -> None:
+        if self._capture_in_progress or not self.window.capture_settings.virtual_screen:
+            return
+        self._capture_in_progress = True
+        try:
+            ok = self._restore_virtual_display_for_capture(report=False)
+        finally:
+            self._capture_in_progress = False
+        if not ok:
+            # Keep the saved mode consistent with the system: no display, so use physical mode.
+            self.window.screen_mode_action.setChecked(False)
+            self.window._set_screen_mode(False)
+
+    def _restore_mac_virtual_display(self, report: bool = True) -> bool:
+        """macOS: FShot-4K is disconnected on exit/switch-back; reconnect it for a saved virtual mode."""
+        from fshot.platforms.macos_virtual import DISPLAY_KEY, displays
+        from fshot.platforms.macos_virtual_setup import DISPLAY_NAME, ensure_display
+
+        try:
+            if any(display.name == DISPLAY_NAME for display in displays()):
+                return True
+            settings = self.window.app_settings
+            created = ensure_display(self.window, settings, self.language_manager.text)
+            settings.setValue(DISPLAY_KEY, created.identifier)
+        except Exception as exc:
+            self._report_restore_error(exc, report)
+            return False
+        return True
+
+    def _report_restore_error(self, error: Exception, report: bool) -> None:
+        if report:
+            self._show_capture_error(error)
+        else:
+            traceback.print_exception(error)
 
     def _reconnect_virtual_display(self) -> bool:
         """Windows: bring a disconnected virtual display back; True once it is on the desktop."""

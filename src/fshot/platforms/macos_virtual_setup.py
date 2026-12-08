@@ -78,8 +78,7 @@ def identity(item: dict) -> dict:
 def ensure_display(parent, settings, tr):
     """Create/reconnect the fixed screen when switching into virtual mode.
 
-    Keep definitions and connections across FShot exits, like the Windows
-    driver workflow. Do not discard or disconnect user-owned resources.
+    Definitions are kept; ``disconnect_display`` removes only the connection.
     """
     from fshot.platforms.macos_virtual import displays
 
@@ -133,3 +132,21 @@ def ensure_display(parent, settings, tr):
             return current
         time.sleep(0.05)
     raise RuntimeError(tr("mac_virtual_setup_failed"))
+
+
+def disconnect_display(parent, settings) -> bool:
+    """Disconnect (not delete) the managed FShot-4K screen; True when a command was sent.
+
+    Only the recorded FShot-4K identity is touched, so other displays stay as they are.
+    """
+    recorded = settings.value(IDENTITY_KEY, "")
+    if not recorded:
+        return False
+    try:
+        tag = str(json.loads(recorded).get("tagID", ""))
+    except (ValueError, AttributeError):
+        return False
+    if not tag.lstrip("-").isdigit():
+        return False
+    run_cli(parent, ["set", f"--tagID={tag}", "--connected=off"])
+    return True

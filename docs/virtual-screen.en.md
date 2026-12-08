@@ -33,7 +33,7 @@ The virtual display is only on the desktop while it is needed, so it does not in
 
 | When | Action |
 | --- | --- |
-| Switching to virtual mode, or the first capture after launching with virtual mode saved | Reconnect the virtual display. |
+| Switching to virtual mode, launching with virtual mode saved (reconnects in the background after about 1.5 s; falls back to physical mode if that fails), or the first capture | Reconnect the virtual display. |
 | Switching back to physical mode, or quitting FShot | Remove the virtual display from the desktop. |
 | Launching in physical mode while it is still connected (for example after a crash) | Disconnect in the background. |
 
@@ -52,7 +52,7 @@ Preview capture runs in the background with a 30 fps target, scales to the physi
 
 ## macOS virtual capture (experimental)
 
-Virtual capture requires macOS 14 or later, Screen Recording and Accessibility permissions, and a 4K extended display. FShot automatically selects the fixed-name `FShot-4K` display. If disconnected, it uses BetterDisplay CLI to reconnect the saved definition or create a 1920 × 1080 HiDPI display with 3840 × 2160 output pixels.
+Virtual capture requires macOS 14 or later, Screen Recording and Accessibility permissions, and a 4K extended display. FShot automatically selects the fixed-name `FShot-4K` display. If disconnected, it uses BetterDisplay CLI to reconnect the saved definition or create a 1920 × 1080 HiDPI display with 3840 × 2160 output pixels. Switching back to physical mode or quitting FShot disconnects only `FShot-4K` (`--connected=off`) and keeps its definition; the next switch to virtual mode, or the first capture after launching with virtual mode saved, reconnects it.
 
 If BetterDisplay is missing, FShot asks to install it with Homebrew; if Homebrew is also missing, it asks to install Homebrew first. Approved installation runs in Terminal, where you enter passwords and confirm installation yourself. FShot does not collect passwords. After success, setup resumes automatically. Cancellation or failure keeps physical mode. A timed-out installer may still be running in Terminal; finish or stop it before retrying. BetterDisplay must remain running, and its CLI integration or licensed features may need manual setup.
 
