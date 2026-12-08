@@ -54,6 +54,29 @@ def test_virtual_repaint_wait_is_persisted_separately_from_capture_delay(qt_app,
         qt_app.processEvents()
 
 
+def test_screen_mode_release_fires_only_when_leaving_virtual_mode(qt_app, tmp_path):
+    import sys
+    import pytest
+    from PySide6.QtCore import QSettings
+    from fshot.main_window import EditorWindow
+
+    if sys.platform not in {"win32", "darwin"}:
+        pytest.skip("Virtual screen is Windows/macOS only")
+    window = EditorWindow(app_settings=QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat))
+    released = []
+    window.screen_mode_released = lambda: released.append(True)
+    answers = iter([False, True])
+    window.screen_mode_validator = lambda: next(answers)
+    window._request_screen_mode(True)   # user declines setup: stays physical
+    assert released == []
+    window._request_screen_mode(True)   # virtual mode accepted
+    assert window.capture_settings.virtual_screen and released == []
+    window._request_screen_mode(False)  # back to physical releases the display
+    assert not window.capture_settings.virtual_screen and released == [True]
+    window._request_screen_mode(False)  # already physical: nothing to release
+    assert released == [True]
+
+
 def test_screen_dropdown_and_overflow_preserve_the_mode_toggle(qt_app, tmp_path):
     import sys
     import pytest

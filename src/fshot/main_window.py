@@ -508,6 +508,7 @@ class EditorWindow(QMainWindow):
             self.app_settings.value("capture/virtual_repaint_seconds", 1.5)
         )
         self.screen_mode_validator: Callable[[], bool] | None = None
+        self.screen_mode_released: Callable[[], None] | None = None
         self.hotkey_bindings = default_hotkeys()
         self._hotkey_validator: Callable | None = None
         self._hotkey_applier: Callable | None = None
@@ -1871,10 +1872,13 @@ class EditorWindow(QMainWindow):
     def _request_screen_mode(self, checked: bool) -> None:
         self.screen_mode_action.setEnabled(False)
         try:
+            was_virtual = self.capture_settings.virtual_screen
             if checked and self.screen_mode_validator is not None:
                 checked = self.screen_mode_validator()
             self.screen_mode_action.setChecked(checked)
             self._set_screen_mode(checked)
+            if was_virtual and not checked and self.screen_mode_released is not None:
+                self.screen_mode_released()
         finally:
             self.screen_mode_action.setEnabled(sys.platform in {"win32", "darwin"})
 

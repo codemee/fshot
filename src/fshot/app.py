@@ -3,6 +3,7 @@ from __future__ import annotations
 import ctypes
 import os
 import sys
+import time
 import traceback
 from ctypes import wintypes
 from pathlib import Path
@@ -199,6 +200,7 @@ class FShotApplication(QObject):
             self.virtual_capture = MacVirtualCaptureSession()
         self.window = EditorWindow(self.theme_manager, self.language_manager)
         self.window.screen_mode_validator = self._ensure_virtual_screen
+        self.window.screen_mode_released = self._disconnect_virtual_display
         self.hotkey_store = HotkeyStore()
         self.hotkeys = self.hotkey_store.load()
         self.bridge = HotkeyBridge()
@@ -247,7 +249,26 @@ class FShotApplication(QObject):
         if not self.packaged:
             QTimer.singleShot(0, self._show_pending_update_result)
         QTimer.singleShot(5000, self._start_automatic_update_check)
+        if sys.platform == "win32" and not self.window.capture_settings.virtual_screen:
+            QTimer.singleShot(8000, self._release_stale_virtual_display)
         return self.app.exec()
+
+    def _release_stale_virtual_display(self) -> None:
+        """A crash can leave the virtual display connected while the app is in physical mode."""
+        import threading
+
+        def work() -> None:
+            try:
+                from fshot.virtual_screen import displays
+
+                if any(display.is_virtual for display in displays()):
+                    from fshot import virtual_display_power as power
+
+                    power.set_connected(False)
+            except Exception:
+                traceback.print_exc()
+
+        threading.Thread(target=work, daemon=True).start()
 
     def _default_updater(self):
         if self.packaged:
@@ -270,6 +291,7 @@ class FShotApplication(QObject):
             self._shutdown()
 
     def _shutdown(self) -> None:
+        self._disconnect_virtual_display()
         self._unregister_hotkeys()
         self.tray.hide()
         self.app.quit()
@@ -279,6 +301,8 @@ class FShotApplication(QObject):
             return
         settings = self.window.capture_settings
         if settings.virtual_screen and sys.platform in {"win32", "darwin"}:
+            if not self._restore_virtual_display_for_capture():
+                return
             try:
                 target = self.virtual_capture.active_target() if mode in {CaptureMode.ACTIVE_WINDOW, CaptureMode.REGION} else None
             except Exception as exc:
@@ -311,11 +335,74 @@ class FShotApplication(QObject):
 
     def repeat_capture(self) -> None:
         if self.window.capture_settings.virtual_screen and sys.platform in {"win32", "darwin"}:
+            if not self._restore_virtual_display_for_capture():
+                return
             self._start_capture(lambda: self.virtual_capture.repeat(
                 self.capture, self.window.capture_settings, self.language_manager.text,
             ))
             return
         self._start_capture(lambda: self.capture.repeat(self.window.capture_settings))
+
+    def _disconnect_virtual_display(self) -> None:
+        """Windows: take the virtual display off the desktop so it does not affect normal use.
+
+        Best effort and UAC-free; the driver stays installed and the display is
+        reconnected the next time virtual capture needs it.
+        """
+        if sys.platform != "win32" or self._capture_in_progress:
+            return
+        try:
+            from fshot import virtual_display_power as power
+
+            power.set_connected(False)
+        except Exception:
+            traceback.print_exc()
+
+    def _restore_virtual_display_for_capture(self) -> bool:
+        """Virtual mode is saved across launches, but the display is disconnected on exit."""
+        if sys.platform != "win32":
+            return True
+        from fshot.virtual_screen import displays
+
+        try:
+            if any(display.is_virtual for display in displays()):
+                return True
+            self._reconnect_virtual_display(ask=False)
+        except Exception as exc:
+            self._show_capture_error(exc)
+            return False
+        return True  # a still-missing display is reported by the capture itself
+
+    def _reconnect_virtual_display(self, ask: bool) -> bool:
+        """Windows: bring a disconnected virtual display back; True once it is on the desktop."""
+        from fshot import virtual_display_power as power
+        from fshot.virtual_screen import displays
+        from fshot.virtual_display_setup import installed_driver
+
+        def present() -> bool:
+            return any(display.is_virtual for display in displays())
+
+        if not installed_driver():
+            return False
+        result = power.set_connected(True)
+        if result == power.NO_MODULE:
+            if not ask:
+                return False
+            answer = MessageDialog.question(
+                self.window, "FShot", self.language_manager.text("virtual_module_question"),
+                MessageDialog.StandardButton.Yes | MessageDialog.StandardButton.No,
+                MessageDialog.StandardButton.No,
+            )
+            if answer != MessageDialog.StandardButton.Yes:
+                return False
+            power.install_module()
+            result = power.set_connected(True)
+        if result != power.OK:
+            return False
+        deadline = time.monotonic() + 5
+        while not present() and time.monotonic() < deadline:
+            time.sleep(0.2)
+        return present()
 
     def _ensure_virtual_screen(self) -> bool:
         if sys.platform == "darwin":
@@ -339,6 +426,8 @@ class FShotApplication(QObject):
         self._capture_in_progress = True
         try:
             if any(display.is_virtual for display in displays()):
+                return True
+            if self._reconnect_virtual_display(ask=True):
                 return True
             if not installed_driver():
                 answer = MessageDialog.question(

@@ -27,6 +27,20 @@ Applications that only support system DPI, including some Q-Dir versions, may be
 
 Switching to virtual mode checks for an existing virtual monitor and supported driver. If neither is available, FShot asks to install the official VirtualDrivers/MikeTheTech Virtual Display Driver through WinGet and create a 3840 × 2160 extended monitor. If the driver is already present, it asks only to create the monitor. UAC approval remains manual; cancellation or failure keeps physical mode. Setup backs up `C:\VirtualDisplayDriver\vdd_settings.xml` and preserves existing configuration on reinstall. Other drivers can be used with an already active virtual monitor. There is no separate virtual-capture tray entry. This workflow is currently Windows-only.
 
+### Connecting and disconnecting the virtual display (Windows)
+
+The virtual display is only on the desktop while it is needed, so it does not interfere with normal use:
+
+| When | Action |
+| --- | --- |
+| Switching to virtual mode, or the first capture after launching with virtual mode saved | Reconnect the virtual display. |
+| Switching back to physical mode, or quitting FShot | Remove the virtual display from the desktop. |
+| Launching in physical mode while it is still connected (for example after a crash) | Disconnect in the background. |
+
+- **No UAC**: the driver and device stay installed; only the desktop topology changes (like "Disconnect this display" in Windows Settings) through the [DisplayConfig](https://github.com/MartinGC94/DisplayConfig) PowerShell module (MIT). Administrator approval is needed only for the first driver install and display creation.
+- **First use**: if the module is missing, FShot asks to install it from the PowerShell Gallery for the current user only. Declining falls back to the original create flow.
+- **Scope**: only `VDD by MTT` (hardware ID `MTT1337`) is handled; other monitors and other virtual drivers are untouched. If you also use it as a regular extended monitor, it is removed when FShot quits.
+
 ### Delayed active-window interaction
 
 Enable virtual mode and a delay greater than zero (try 5 or 10 seconds), leave the cursor on a physical monitor, focus the target app, and press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd>. After moving the target, FShot shows a non-activating mirror on the physical monitor. The countdown begins when the first frame is ready.
