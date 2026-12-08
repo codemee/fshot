@@ -1,4 +1,9 @@
+import sys
+
 import pytest
+
+if sys.platform != "win32":
+    pytest.skip("the CCD display API is Windows-only", allow_module_level=True)
 
 from fshot import virtual_display_power as power
 
