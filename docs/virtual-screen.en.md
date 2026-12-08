@@ -37,8 +37,8 @@ The virtual display is only on the desktop while it is needed, so it does not in
 | Switching back to physical mode, or quitting FShot | Remove the virtual display from the desktop. |
 | Launching in physical mode while it is still connected (for example after a crash) | Disconnect in the background. |
 
-- **No UAC**: the driver and device stay installed; only the desktop topology changes (like "Disconnect this display" in Windows Settings) through the [DisplayConfig](https://github.com/MartinGC94/DisplayConfig) PowerShell module (MIT). Administrator approval is needed only for the first driver install and display creation.
-- **First use**: if the module is missing, FShot asks to install it from the PowerShell Gallery for the current user only. Declining falls back to the original create flow.
+- **No UAC**: the driver and device stay installed; only the desktop topology changes (like "Disconnect this display" in Windows Settings) through the Windows CCD API called directly from Python — no PowerShell or extra module. Administrator approval is needed only for the first driver install and display creation.
+- **Layout**: disconnecting passes the other monitors' modes unchanged, so their positions and the primary monitor do not change while the virtual display is away.
 - **Scope**: only `VDD by MTT` (hardware ID `MTT1337`) is handled; other monitors and other virtual drivers are untouched. If you also use it as a regular extended monitor, it is removed when FShot quits.
 
 ### Delayed active-window interaction

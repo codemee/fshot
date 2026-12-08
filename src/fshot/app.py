@@ -367,41 +367,25 @@ class FShotApplication(QObject):
         try:
             if any(display.is_virtual for display in displays()):
                 return True
-            self._reconnect_virtual_display(ask=False)
+            self._reconnect_virtual_display()
         except Exception as exc:
             self._show_capture_error(exc)
             return False
         return True  # a still-missing display is reported by the capture itself
 
-    def _reconnect_virtual_display(self, ask: bool) -> bool:
+    def _reconnect_virtual_display(self) -> bool:
         """Windows: bring a disconnected virtual display back; True once it is on the desktop."""
         from fshot import virtual_display_power as power
         from fshot.virtual_screen import displays
-        from fshot.virtual_display_setup import installed_driver
 
         def present() -> bool:
             return any(display.is_virtual for display in displays())
 
-        if not installed_driver():
-            return False
-        result = power.set_connected(True)
-        if result == power.NO_MODULE:
-            if not ask:
-                return False
-            answer = MessageDialog.question(
-                self.window, "FShot", self.language_manager.text("virtual_module_question"),
-                MessageDialog.StandardButton.Yes | MessageDialog.StandardButton.No,
-                MessageDialog.StandardButton.No,
-            )
-            if answer != MessageDialog.StandardButton.Yes:
-                return False
-            power.install_module()
-            result = power.set_connected(True)
-        if result != power.OK:
+        if power.set_connected(True) != power.OK:
             return False
         deadline = time.monotonic() + 5
         while not present() and time.monotonic() < deadline:
-            time.sleep(0.2)
+            time.sleep(0.1)
         return present()
 
     def _ensure_virtual_screen(self) -> bool:
@@ -427,7 +411,7 @@ class FShotApplication(QObject):
         try:
             if any(display.is_virtual for display in displays()):
                 return True
-            if self._reconnect_virtual_display(ask=True):
+            if self._reconnect_virtual_display():
                 return True
             if not installed_driver():
                 answer = MessageDialog.question(
