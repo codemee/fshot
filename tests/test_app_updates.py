@@ -94,6 +94,18 @@ def test_quit_respects_unsaved_confirmation(qt_app, tmp_path, monkeypatch):
     assert stopped == [True]
 
 
+def test_shutdown_drops_tabs_before_quit_so_the_window_does_not_ask_again(qt_app, tmp_path, monkeypatch):
+    controller, _updater = _controller(qt_app, tmp_path, monkeypatch)
+    events = []
+    monkeypatch.setattr(controller.window, "_discard_all_tabs", lambda: events.append("discard"))
+    monkeypatch.setattr(controller.app, "quit", lambda: events.append("quit"))
+    monkeypatch.setattr(controller, "_disconnect_virtual_display", lambda: None)
+
+    controller._shutdown()
+
+    assert events == ["discard", "quit"]
+
+
 def test_packaged_app_uses_github_release_checker(qt_app, tmp_path, monkeypatch):
     from fshot.updates import GitHubReleaseUpdater
 

@@ -295,6 +295,9 @@ class FShotApplication(QObject):
             self._shutdown()
 
     def _shutdown(self) -> None:
+        # Callers already confirmed unsaved changes. QApplication.quit() closes every window,
+        # whose closeEvent would ask again, so drop the (saved or discarded) tabs first.
+        self.window._discard_all_tabs()
         self._disconnect_virtual_display()
         self._unregister_hotkeys()
         self.tray.hide()
