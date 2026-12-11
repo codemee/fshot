@@ -115,7 +115,8 @@ def test_line_endpoint_panel_is_translated(qt_app, tmp_path):
     assert action.toolTip() == "起點：實心圓／終點：箭頭"
 
 
-def test_update_messages_are_translated(tmp_path):
+def test_update_messages_are_translated(tmp_path, monkeypatch):
+    monkeypatch.setattr("fshot.i18n.sys.platform", "linux")  # macOS strips the access keys
     settings = QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat)
     manager = LanguageManager(settings, QLocale("en_US"))
 
@@ -154,7 +155,8 @@ def test_strip_mnemonics_handles_both_marker_styles():
     ("check_updates", "automatic_update_checks", "autostart", "exit"),
     ("capture_shortcuts_menu", "theme_menu", "language_menu"),
 ])
-def test_access_keys_are_unique_within_each_dialog_or_menu(tmp_path, mode, group):
+def test_access_keys_are_unique_within_each_dialog_or_menu(tmp_path, monkeypatch, mode, group):
+    monkeypatch.setattr("fshot.i18n.sys.platform", "linux")  # macOS strips the markers
     settings = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
     manager = LanguageManager(settings, QLocale("en_US"))
     manager.set_mode(mode)
