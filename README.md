@@ -230,4 +230,17 @@ FShot 採用 **GNU General Public License 第三版或更新版本（GPL-3.0-or-
 
 Code signing status（程式碼簽章狀態）：[下載驗證與目前的簽章狀態](https://github.com/codemee/fshot/blob/main/docs/code-signing-policy.md)。目前發佈的 Windows exe 尚未簽章。
 
-可從「關於 FShot」查看版本與授權資訊：Windows 位於標題列圖示的系統功能表，macOS 位於選單列的「FShot → 關於 FShot」。
+可從「關於 FShot」查看版本與授權資訊：Windows 位於標題列圖示的系統功能表，macOS 位於選單列的「FShot → 關於 FShot」；也可以在工具列「…」展開的面板最下方點選「關於 FShot 版本…」。
+
+## 鍵盤操作（助記鍵）
+
+對話框按鈕與選單項目的文字中有底線的字母就是助記鍵，在 Windows、Linux 按 `Alt` + 該字母即可操作；選單開啟時直接按字母。macOS 沒有這項機制，不顯示底線。
+
+| 位置 | 助記鍵 |
+| --- | --- |
+| 未儲存確認 | 儲存 `S`、不儲存 `N`、全部不儲存 `D` |
+| 一般詢問 | 繼續 `C`（取消請按 `Esc`） |
+| 更新通知 | 更新並重新啟動 `U`、開啟下載頁面 `D`、稍後 `L`、略過這個版本 `S` |
+| 系統匣選單 | 檢查更新 `U`、自動檢查更新 `A`、開機自動執行 `S`、結束 `X` |
+| 「…」選單 | 設定截圖快捷鍵 `K`、語言 `L`、配色主題 `T` |
+| 文字輸入視窗 | `Alt+F` 字型、`Alt+S` 大小 |

@@ -206,4 +206,17 @@ FShot is licensed under the **GNU General Public License v3.0 or later (GPL-3.0-
 
 Code signing status: [download verification and current signing status](https://github.com/codemee/fshot/blob/main/docs/code-signing-policy.md). Current Windows releases are unsigned.
 
-View version and license information in About FShot: open the title-bar icon's system menu on Windows, or choose FShot → About FShot in the macOS menu bar.
+View version and license information in About FShot: open the title-bar icon's system menu on Windows, or choose FShot → About FShot in the macOS menu bar. You can also click "About FShot <version>…" at the bottom of the toolbar "…" panel.
+
+## Keyboard access keys
+
+The underlined letter in a dialog button or menu item is its access key: press `Alt` + that letter on Windows and Linux, or just the letter while a menu is open. macOS has no such mechanism, so nothing is underlined there.
+
+| Where | Access keys |
+| --- | --- |
+| Unsaved changes | Save `S`, Don't save `N`, Don't save any `D` |
+| Confirmations | Continue `C` (press `Esc` to cancel) |
+| Update notice | Update and restart `U`, Open download page `D`, Later `L`, Skip this version `S` |
+| Tray menu | Check for updates `U`, Automatically check `A`, Start at login `S`, Exit `X` |
+| "…" menu | Capture shortcuts `K`, Language `L`, Theme `T` |
+| Text dialog | `Alt+F` font, `Alt+S` size |
