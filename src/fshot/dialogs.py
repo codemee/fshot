@@ -1,8 +1,21 @@
 """Application-rendered message dialogs with shared light/dark styling."""
 from __future__ import annotations
 
+import sys
+
 from PySide6.QtCore import QEvent, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetrics, QPainter, QPalette, QPen, QPixmap
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QFontDatabase,
+    QFontMetrics,
+    QKeySequence,
+    QPainter,
+    QPalette,
+    QPen,
+    QPixmap,
+    QShortcut,
+)
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QPushButton,
     QSizePolicy, QTextEdit, QVBoxLayout, QWidget,
@@ -188,7 +201,7 @@ class MessageDialog(QDialog):
         ]
         if allow_discard_all:
             buttons.append((cls.DiscardAll, "dont_save_all", cls.ButtonRole.DestructiveRole, "discardAll"))
-        buttons.append((cls.StandardButton.Save, "save_all" if multiple else "save",
+        buttons.append((cls.StandardButton.Save, "save_all" if multiple else "button_save",
                         cls.ButtonRole.AcceptRole, "save"))
         for standard, label, role, name in buttons:
             button = dialog.addButton(dialog._language.text(label), role)
@@ -288,6 +301,13 @@ class TextDialog(QDialog):
         self.size_spin.setFixedWidth(68)
         for widget in (self.font_box, self.size_spin):
             widget.setMinimumHeight(32)
+        if sys.platform != "darwin":
+            # The two fields have no visible labels to carry a mnemonic, so give them
+            # shortcuts and say so in the tooltip. Not on macOS, where Option+letter
+            # types special characters into the text box.
+            for sequence, widget, key in (("Alt+F", self.font_box, "font"), ("Alt+S", self.size_spin, "font_size")):
+                QShortcut(QKeySequence(sequence), self, activated=widget.setFocus)
+                widget.setToolTip(f"{language.text(key)} ({sequence})")
         row.addWidget(self.font_box, 1)
         row.addWidget(self.size_spin)
         layout.addLayout(row)

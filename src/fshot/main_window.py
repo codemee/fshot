@@ -68,7 +68,7 @@ from fshot.document import ShotDocument, make_tab_title
 from fshot.widgets import ArrowSpinBox
 from fshot.icons import camera_icon, line_combination_icon, tool_icon
 from fshot.hotkeys import HOTKEY_ACTIONS, HotkeyAction, HotkeyCombination, default_hotkeys
-from fshot.i18n import LanguageManager, LanguageMode
+from fshot.i18n import LanguageManager, LanguageMode, literal_text
 from fshot.qt_image import pil_to_qimage
 from fshot.settings import CaptureMode, CaptureSettings, DrawingSettings, LineEndStyle, ShapeStyle, Tool, virtual_repaint_seconds
 from fshot.theme import ThemeManager, ThemeMode
@@ -638,7 +638,7 @@ class EditorWindow(QMainWindow):
             insertion = target.count() if insertion < 0 else min(insertion, target.count())
             docs = [d for _, d in sorted(target.documents.items())]
             docs.insert(insertion, doc)
-            target.insertTab(insertion, page, doc.display_title)
+            target.insertTab(insertion, page, literal_text(doc.display_title))
             target.documents.clear()
             target.documents.update(enumerate(docs))
             target.setCurrentIndex(insertion)
@@ -709,7 +709,7 @@ class EditorWindow(QMainWindow):
         for widget in (canvas, area, area.viewport(), area.horizontalScrollBar(), area.verticalScrollBar()):
             widget.installEventFilter(self.workspace)
         area.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
-        index = self.tabs.addTab(area, title)
+        index = self.tabs.addTab(area, literal_text(title))
         self._ensure_tab_status_widget(index)
         self.documents[index] = ShotDocument(
             title=title,
@@ -1021,7 +1021,7 @@ class EditorWindow(QMainWindow):
         menu = win32gui.GetSystemMenu(int(self.windowHandle().winId()), False)
         if not menu:
             return
-        label = self._tr("about_fshot")
+        label = self._tr("about_fshot_menu")
         if any(win32gui.GetMenuItemID(menu, i) == ABOUT_SYSTEM_COMMAND
                for i in range(win32gui.GetMenuItemCount(menu))):
             win32gui.ModifyMenu(menu, ABOUT_SYSTEM_COMMAND, win32con.MF_BYCOMMAND | win32con.MF_STRING,
@@ -1326,6 +1326,12 @@ class EditorWindow(QMainWindow):
         self.toolbar_settings_menu = QMenu(self)
         self.toolbar_settings_menu.setObjectName("toolbarSettingsMenu")
         self.toolbar_settings_menu.addActions(self.settings_actions)
+        # The only place that always shows the running version.
+        self.toolbar_settings_menu.addSeparator()
+        self.about_version_action = QAction(self._tr("about_menu_item", version=__version__), self)
+        self.about_version_action.setMenuRole(QAction.MenuRole.NoRole)
+        self.about_version_action.triggered.connect(self._show_about)
+        self.toolbar_settings_menu.addAction(self.about_version_action)
         self.toolbar_more_button.setMenu(self.toolbar_settings_menu)
         add_edge_space()
         toolbar = root_toolbar
@@ -1792,9 +1798,9 @@ class EditorWindow(QMainWindow):
         default_button.setObjectName("hotkeyDefaultButton")
         buttons.addWidget(default_button)
         buttons.addStretch()
-        ok_button = QPushButton("OK")
+        ok_button = QPushButton(self._tr("ok"))
         ok_button.setObjectName("hotkeyOkButton")
-        cancel_button = QPushButton("Cancel")
+        cancel_button = QPushButton(self._tr("cancel"))
         cancel_button.setObjectName("hotkeyCancelButton")
         buttons.addWidget(ok_button)
         buttons.addWidget(cancel_button)
@@ -2178,7 +2184,7 @@ class EditorWindow(QMainWindow):
         for i in range(self.tabs.count()):
             doc = self.documents.get(i)
             if doc:
-                self.tabs.setTabText(i, doc.display_title)
+                self.tabs.setTabText(i, literal_text(doc.display_title))
                 self._ensure_tab_status_widget(i).set_dirty(doc.is_dirty)
         self.tab_menu.clear()
         for i in range(self.tabs.count()):
@@ -2431,6 +2437,7 @@ class EditorWindow(QMainWindow):
             self.screen_settings_menu.setTitle(self._tr("virtual_repaint_wait"))
         self._update_system_menu()
         self.about_action.setText(self._tr("about_fshot"))
+        self.about_version_action.setText(self._tr("about_menu_item", version=__version__))
         if self.chrome is not None:
             self.chrome.retranslate()
         if self.application_menu_bar is not None:
@@ -2452,7 +2459,13 @@ class EditorWindow(QMainWindow):
                 effective=self._tr(f"theme_{effective}"),
             )
         )
-        self.theme_action.setText(self.theme_action.toolTip())
+        self.theme_action.setText(
+            self._tr(
+                "theme_menu",
+                mode=self._tr(f"theme_{mode}"),
+                effective=self._tr(f"theme_{effective}"),
+            )
+        )
         language_mode = self.language_manager.mode.value
         language_effective = self.language_manager.effective_mode.value
         self.language_action.setToolTip(
@@ -2462,7 +2475,14 @@ class EditorWindow(QMainWindow):
                 effective=self._tr(f"language_{language_effective}"),
             )
         )
-        self.language_action.setText(self.language_action.toolTip())
+        self.language_action.setText(
+            self._tr(
+                "language_menu",
+                mode=self._tr(f"language_{language_mode}"),
+                effective=self._tr(f"language_{language_effective}"),
+            )
+        )
+        self.hotkey_action.setText(self._tr("capture_shortcuts_menu"))
         self.toolbar_more_button.setToolTip(self._tr("toolbar_settings"))
         self.findChild(EditorToolBar, "editorToolbar").findChild(QToolButton, "qt_toolbar_ext_button").setToolTip(self._tr("more_tools"))
 

@@ -1,3 +1,5 @@
+import sys
+
 from PySide6.QtCore import QPoint, QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QColor, QIcon, QImage, QKeySequence, QPalette, QPixmap
 from PySide6.QtTest import QTest
@@ -13,6 +15,7 @@ from PySide6.QtWidgets import (
 
 from fshot import __version__
 from fshot.canvas import CANVAS_PADDING
+from fshot.i18n import strip_mnemonics
 from fshot.main_window import OverflowToolButton, _align_scrollbars_to_image
 
 
@@ -470,10 +473,16 @@ def test_wide_toolbar_keeps_settings_in_more_menu(qt_app):
         assert window._toolbar_anchor(window.hotkey_action) == more.mapTo(window, more.rect().bottomLeft())
         QTimer.singleShot(0, choose_theme)
         QTest.mouseClick(more, Qt.MouseButton.LeftButton)
-        assert observed["actions"] == list(window.settings_actions)
+        shown = observed["actions"]
+        assert shown[:3] == list(window.settings_actions)
+        assert shown[3].isSeparator()
+        assert shown[4] is window.about_version_action
+        assert len(shown) == 5
         assert window.theme_manager.mode != original_mode
-        assert window.theme_action.text() == window.theme_action.toolTip()
-        assert window.language_action.text() == window.language_action.toolTip()
+        # The menu text carries an access key; the tooltip does not.
+        assert strip_mnemonics(window.theme_action.text()) == window.theme_action.toolTip()
+        assert strip_mnemonics(window.language_action.text()) == window.language_action.toolTip()
+        assert "&" not in window.theme_action.toolTip()
     finally:
         window.hide()
         window.theme_manager.set_mode(original_mode)
@@ -723,6 +732,29 @@ def test_saved_tab_can_rename_file_inline(qt_app, tmp_path):
     assert not source.exists()
     assert window.documents[0].path == target
     assert window.tabs.tabText(0) == "new-name"
+
+
+def test_ampersand_in_file_name_is_not_an_access_key(qt_app, tmp_path):
+    from fshot.main_window import EditorWindow
+
+    source = tmp_path / "R&D notes.png"
+    source.write_bytes(b"image")
+    window = EditorWindow()
+    window._add_image(QImage(6, 5, QImage.Format.Format_ARGB32), source.name, path=source, dirty=False)
+    window._refresh_pane_tabs()
+
+    assert QKeySequence.mnemonic(window.tabs.tabText(0)).toString() == ""
+    assert window.tabs.tabText(0) == "R&&D notes.png"
+    assert [a.text() for a in window.tab_menu.actions()] == ["R&&D notes.png"]
+
+
+def test_settings_menu_shows_version(qt_app):
+    from fshot.main_window import EditorWindow
+
+    window = EditorWindow()
+
+    assert __version__ in window.about_version_action.text()
+    assert "&" in window.about_version_action.text() or sys.platform == "darwin"
 
 
 def test_unsaved_tab_cannot_be_renamed(qt_app):

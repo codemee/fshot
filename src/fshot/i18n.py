@@ -23,21 +23,27 @@ TRANSLATIONS = {
         "image_size": "Image size: {width} × {height} px",
         "image_size_empty": "No image",
         "about_fshot": "About FShot…",
+        "button_save": "&Save",
+        "about_fshot_menu": "&About FShot…",
+        "about_menu_item": "&About FShot {version}…",
+        "capture_shortcuts_menu": "Capture &shortcuts",
+        "theme_menu": "&Theme: {mode} ({effective})",
+        "language_menu": "&Language: {mode} ({effective})",
         "help_menu": "Help",
         "about_details": "FShot {version}\nCross-platform screenshot and image annotation tool.\n\nLicense: GNU General Public License v3.0 or later (GPL-3.0-or-later).\nThird-party components retain their respective licenses.\n\nProject and source code:\nhttps://github.com/codemee/fshot\n\nFull license:\nhttps://www.gnu.org/licenses/gpl-3.0.html",
         "message_question": "Confirm action",
         "message_warning": "Please check",
         "message_error": "Unable to complete",
         "message_information": "Information",
-        "continue": "Continue",
+        "continue": "&Continue",
         "ok": "OK",
         "cancel": "Cancel",
-        "dont_save": "Don't save",
-        "dont_save_all": "Don't save any",
+        "dont_save": "Do&n't save",
+        "dont_save_all": "&Don't save any",
         "more_tools": "More tools",
         "toolbar_settings": "Settings",
         "unsaved_tab_help": "Don't save closes this tab. Don't save any closes all image tabs in every pane without saving, and keeps the editor open.",
-        "save_all": "Save all",
+        "save_all": "&Save all",
         "unsaved_title": "Unsaved screenshots",
         "unsaved_single": "“{title}” has unsaved changes.",
         "unsaved_many": "{count} screenshots have unsaved changes.",
@@ -100,7 +106,7 @@ TRANSLATIONS = {
         "tools": "Tools",
         "select": "Select and edit annotations",
         "pen": "Pen",
-        "autostart": "Start at login",
+        "autostart": "&Start at login",
         "autostart_failed": "Could not change startup setting: {error}",
         "line": "Line",
         "line_shift_hint": "Hold Shift for horizontal or vertical lines",
@@ -190,15 +196,15 @@ TRANSLATIONS = {
         "rename_invalid": "Enter a valid file name.",
         "rename_exists": "A file named {name} already exists.",
         "rename_failed": "Could not rename {path}",
-        "check_updates": "Check for updates...",
+        "check_updates": "Check for &updates...",
         "checking_updates": "Checking for updates...",
-        "automatic_update_checks": "Automatically check for updates",
+        "automatic_update_checks": "&Automatically check for updates",
         "update_available_title": "FShot Update",
         "update_available": "FShot {latest} is available. You are using {current}.",
-        "update_now": "Update and restart",
-        "update_download": "Open download page",
-        "update_later": "Later",
-        "update_skip": "Skip this version",
+        "update_now": "&Update and restart",
+        "update_download": "Open &download page",
+        "update_later": "&Later",
+        "update_skip": "&Skip this version",
         "update_up_to_date": "FShot {version} is up to date.",
         "update_unsupported": "Automatic updates require FShot to be installed with uv tool. Update manually with: uv tool upgrade fshot",
         "update_check_failed": "Could not check for updates: {error}",
@@ -211,7 +217,7 @@ TRANSLATIONS = {
         "update_result_timeout": "The update was cancelled because FShot did not exit in time.",
         "update_result_restart_failed": "FShot was updated, but could not be restarted automatically.",
         "update_result_failed": "The update failed: {error}",
-        "exit": "Exit",
+        "exit": "E&xit",
         "capture_failed": "Capture failed: {error}",
         "open_image_failed": "Could not open image: {path}",
         "tooltip_shortcut": "{label} ({shortcut})",
@@ -224,21 +230,27 @@ TRANSLATIONS = {
         "image_size": "圖片尺寸：{width} × {height} 像素",
         "image_size_empty": "沒有圖片",
         "about_fshot": "關於 FShot…",
+        "button_save": "儲存(&S)",
+        "about_fshot_menu": "關於 FShot(&A)…",
+        "about_menu_item": "關於 FShot {version}(&A)…",
+        "capture_shortcuts_menu": "設定截圖快捷鍵(&K)",
+        "theme_menu": "配色主題(&T)：{mode}（{effective}）",
+        "language_menu": "語言(&L)：{mode}（{effective}）",
         "help_menu": "說明",
         "about_details": "FShot {version}\n跨平台截圖與圖片標註工具。\n\n授權：GNU General Public License 第三版或更新版本（GPL-3.0-or-later）。\n第三方元件維持各自的授權。\n\n專案與原始碼：\nhttps://github.com/codemee/fshot\n\n完整授權條款：\nhttps://www.gnu.org/licenses/gpl-3.0.html",
         "message_question": "確認操作",
         "message_warning": "請注意",
         "message_error": "操作未完成",
         "message_information": "提示",
-        "continue": "繼續",
+        "continue": "繼續(&C)",
         "ok": "確定",
         "cancel": "取消",
-        "dont_save": "不儲存",
-        "dont_save_all": "全部不儲存",
+        "dont_save": "不儲存(&N)",
+        "dont_save_all": "全部不儲存(&D)",
         "more_tools": "更多工具",
         "toolbar_settings": "設定",
         "unsaved_tab_help": "「不儲存」只關閉此標籤；「全部不儲存」會關閉所有窗格的全部圖片標籤，捨棄未儲存變更，並保留編輯視窗。",
-        "save_all": "儲存全部",
+        "save_all": "儲存全部(&S)",
         "unsaved_title": "有尚未儲存的截圖",
         "unsaved_single": "「{title}」尚未儲存。",
         "unsaved_many": "共 {count} 張截圖尚未儲存。",
@@ -301,7 +313,7 @@ TRANSLATIONS = {
         "tools": "工具",
         "select": "選取並編輯標註",
         "pen": "畫筆",
-        "autostart": "開機自動執行",
+        "autostart": "開機自動執行(&S)",
         "autostart_failed": "無法變更開機自動執行設定：{error}",
         "line": "線條",
         "line_shift_hint": "按住 Shift 畫水平或垂直線",
@@ -390,15 +402,15 @@ TRANSLATIONS = {
         "rename_invalid": "請輸入有效的檔案名稱。",
         "rename_exists": "已有名為 {name} 的檔案。",
         "rename_failed": "無法重新命名 {path}",
-        "check_updates": "檢查更新…",
+        "check_updates": "檢查更新(&U)…",
         "checking_updates": "正在檢查更新…",
-        "automatic_update_checks": "自動檢查更新",
+        "automatic_update_checks": "自動檢查更新(&A)",
         "update_available_title": "FShot 更新",
         "update_available": "FShot {latest} 已可使用，目前版本為 {current}。",
-        "update_now": "更新並重新啟動",
-        "update_download": "開啟下載頁面",
-        "update_later": "稍後",
-        "update_skip": "略過這個版本",
+        "update_now": "更新並重新啟動(&U)",
+        "update_download": "開啟下載頁面(&D)",
+        "update_later": "稍後(&L)",
+        "update_skip": "略過這個版本(&S)",
         "update_up_to_date": "FShot {version} 已是最新版本。",
         "update_unsupported": "自動更新需要透過 uv tool 安裝 FShot。請手動執行：uv tool upgrade fshot",
         "update_check_failed": "無法檢查更新：{error}",
@@ -411,7 +423,7 @@ TRANSLATIONS = {
         "update_result_timeout": "FShot 未在期限內結束，更新已取消。",
         "update_result_restart_failed": "FShot 已更新，但無法自動重新啟動。",
         "update_result_failed": "更新失敗：{error}",
-        "exit": "結束",
+        "exit": "結束(&X)",
         "capture_failed": "擷取失敗：{error}",
         "open_image_failed": "無法開啟影像：{path}",
         "tooltip_shortcut": "{label} ({shortcut})",
@@ -453,6 +465,8 @@ class LanguageManager(QObject):
     def text(self, key: str, **values) -> str:
         language = self.effective_mode.value
         template = TRANSLATIONS[language].get(key, TRANSLATIONS["en"].get(key, key))
+        if sys.platform == "darwin":
+            template = strip_mnemonics(template)  # macOS has no access keys
         return template.format(**values)
 
     def _stored_mode(self) -> LanguageMode:
@@ -461,6 +475,16 @@ class LanguageManager(QObject):
             return LanguageMode(str(value))
         except ValueError:
             return LanguageMode.SYSTEM
+
+
+def strip_mnemonics(text: str) -> str:
+    """Remove access-key markers: both ``&Save`` and the CJK style ``儲存(&S)``."""
+    return re.sub(r"\(&\w\)", "", text).replace("&", "")
+
+
+def literal_text(text: str) -> str:
+    """Escape user-provided text (such as file names) for widgets that read ``&`` as a mnemonic."""
+    return text.replace("&", "&&")
 
 
 def _system_language_names(fallback: QLocale) -> list[str]:
