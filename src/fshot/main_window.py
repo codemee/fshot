@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 
+import io
+import os
 import string
 import sys
 import weakref
@@ -58,6 +60,8 @@ from PySide6.QtWidgets import (
 from fshot.startup_trace import mark as mark_startup
 from fshot.workspace import EditorPane, SplitWorkspace
 from fshot import __version__
+from fshot import editable_png
+from fshot.annotations import MosaicAnnotation
 from fshot.dialogs import MessageDialog
 from fshot.canvas import CANVAS_PADDING, ImageCanvas
 from fshot.document import ShotDocument, make_tab_title
@@ -91,6 +95,9 @@ IMAGE_SUFFIXES = {
 }
 
 LAST_SAVE_DIRECTORY_KEY = "files/last_save_directory"
+SAVE_EDITABLE_KEY = "files/save_editable_png"
+PNG_FILTER = "PNG Image (*.png)"
+JPEG_FILTER = "JPEG Image (*.jpg *.jpeg)"
 TOOLBAR_ICON_SIZE = QSize(20, 20)
 TOOLBAR_BUTTON_SIZE = QSize(34, 34)
 TOOLBAR_DROPDOWN_SIZE = QSize(20, 34)
@@ -688,8 +695,11 @@ class EditorWindow(QMainWindow):
         title: str,
         path: Path | None = None,
         dirty: bool = True,
+        annotations: list | None = None,
     ) -> None:
         canvas = ImageCanvas(qimage, self.settings)
+        if annotations:
+            canvas.set_annotations(annotations)
         canvas.set_tool(self.active_tool)
         canvas.changed.connect(self._mark_current_dirty)
         canvas.zoomChanged.connect(self._update_zoom_display)
@@ -749,9 +759,19 @@ class EditorWindow(QMainWindow):
             self._add_image(image.copy(), make_tab_title())
 
     def _open_image_path(self, path: Path, title: str, remember_path: bool = False) -> bool:
+        source = path
+        annotations = None
         try:
-            with Image.open(path) as image:
-                qimage = pil_to_qimage(image)
+            if path.suffix.lower() == ".png":
+                data = path.read_bytes()
+                restored = editable_png.read(data)
+                if restored is not None:
+                    # A .fshot.png: continue from the original picture and its objects.
+                    qimage, annotations = restored
+                source = io.BytesIO(data)
+            if annotations is None:
+                with Image.open(source) as image:
+                    qimage = pil_to_qimage(image)
         except (OSError, ValueError):
             MessageDialog.warning(self, "FShot", self._tr("open_image_failed", path=path))
             return False
@@ -760,6 +780,7 @@ class EditorWindow(QMainWindow):
             title,
             path=path if remember_path else None,
             dirty=not remember_path,
+            annotations=annotations,
         )
         return True
 
@@ -809,24 +830,43 @@ class EditorWindow(QMainWindow):
                     self.tabs.setCurrentIndex(index)
                     break
         default_path = self._default_save_path(doc)
+        editable_filter = self._tr("save_filter_editable")
+        if editable_png.is_editable_path(default_path):
+            initial_filter = editable_filter
+        elif default_path.suffix.lower() in {".jpg", ".jpeg"}:
+            initial_filter = JPEG_FILTER
+        else:
+            initial_filter = PNG_FILTER
         path, selected = QFileDialog.getSaveFileName(
             self,
             self._tr("save_screenshot"),
             str(default_path),
-            "PNG Image (*.png);;JPEG Image (*.jpg *.jpeg)",
-            "PNG Image (*.png)" if default_path.suffix.lower() != ".jpg" else "JPEG Image (*.jpg *.jpeg)",
+            f"{PNG_FILTER};;{editable_filter};;{JPEG_FILTER}",
+            initial_filter,
         )
         if not path:
             return False
-        target = Path(path)
-        if not target.suffix:
-            target = target.with_suffix(".jpg" if "JPEG" in selected else ".png")
-        return self._save_to_path(doc, target)
+        target = editable_png.resolve_save_target(
+            Path(path),
+            editable_filter=selected == editable_filter,
+            jpeg_filter="JPEG" in selected,
+        )
+        if not self._save_to_path(doc, target):
+            return False
+        if editable_png.is_editable_path(target):
+            self.app_settings.setValue(SAVE_EDITABLE_KEY, True)
+        elif target.suffix.lower() == ".png":
+            self.app_settings.setValue(SAVE_EDITABLE_KEY, False)
+        return True
+
+    def _prefers_editable_png(self) -> bool:
+        return str(self.app_settings.value(SAVE_EDITABLE_KEY, False)).lower() in {"true", "1"}
 
     def _default_save_path(self, doc: ShotDocument) -> Path:
         if doc.path is not None:
             return doc.path
-        default_name = doc.title if Path(doc.title).suffix else f"{doc.title}.png"
+        extension = editable_png.EDITABLE_SUFFIX if self._prefers_editable_png() else ".png"
+        default_name = doc.title if Path(doc.title).suffix else f"{doc.title}{extension}"
         stored_directory = str(self.app_settings.value(LAST_SAVE_DIRECTORY_KEY, "") or "")
         last_directory = Path(stored_directory) if stored_directory else None
         default_directory = (
@@ -1947,6 +1987,8 @@ class EditorWindow(QMainWindow):
             return
 
         source = doc.path
+        if editable_png.is_editable_path(source):
+            name = editable_png.with_marker(name)  # keep the ".fshot" reminder in the name
         target = source.with_name(f"{name}{source.suffix}")
         if target.name == source.name:
             self._finish_tab_rename()
@@ -1984,6 +2026,12 @@ class EditorWindow(QMainWindow):
         canvas = doc.image
         suffix = path.suffix.lower()
         image = canvas.export_image()
+        if editable_png.is_editable_path(path) and canvas.annotations:
+            if not self._confirm_editable_save(canvas):
+                return False
+            if not self._write_editable_png(canvas, image, path):
+                return False
+            return self._finish_save(doc, path)
         formats = {
             ".bmp": "BMP",
             ".jpeg": "JPG",
@@ -1997,9 +2045,40 @@ class EditorWindow(QMainWindow):
         if not image.save(str(path), fmt):
             MessageDialog.warning(self, "FShot", self._tr("save_failed", path=path))
             return False
+        return self._finish_save(doc, path)
+
+    def _finish_save(self, doc: ShotDocument, path: Path) -> bool:
         doc.mark_saved(path)
         self.app_settings.setValue(LAST_SAVE_DIRECTORY_KEY, str(path.parent))
         self._refresh_tabs()
+        return True
+
+    def _confirm_editable_save(self, canvas: ImageCanvas) -> bool:
+        """The file will hold the original pixels; warn when a mosaic was meant to hide them."""
+        if not any(isinstance(item, MosaicAnnotation) for item in canvas.annotations):
+            return True
+        answer = MessageDialog.question(
+            self,
+            "FShot",
+            self._tr("editable_mosaic_warning"),
+            MessageDialog.StandardButton.Yes | MessageDialog.StandardButton.No,
+            MessageDialog.StandardButton.No,
+        )
+        return answer == MessageDialog.StandardButton.Yes
+
+    def _write_editable_png(self, canvas: ImageCanvas, flattened, path: Path) -> bool:
+        temporary = path.with_name(path.name + ".tmp")
+        try:
+            data = editable_png.build(canvas.image, flattened, canvas.annotations)
+            temporary.write_bytes(data)
+            os.replace(temporary, path)
+        except (OSError, ValueError):
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
+            MessageDialog.warning(self, "FShot", self._tr("save_failed", path=path))
+            return False
         return True
 
     def _current_area(self) -> QScrollArea | None:

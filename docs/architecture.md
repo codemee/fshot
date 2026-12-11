@@ -113,6 +113,9 @@
 - `annotations.py`
   - 標註物件：`LineAnnotation`、`RectAnnotation`（矩形與橢圓）、`PenAnnotation`（折線）、`TextAnnotation`（多行）、`MosaicAnnotation`。共同基底 `Annotation` 定義繪製、命中、控制點與樣式介面，詳見[編輯模型](#editing-model)。
 
+- `editable_png.py`
+  - `.fshot.png` 的讀寫：PNG 私有區塊、標註序列化、像素雜湊與存檔檔名規則，詳見[編輯模型](#editing-model)。
+
 - `widgets.py`
   - 共用控制項，目前只有 `ArrowSpinBox`（自原本在 `main_window.py` 的實作抽出，供樣式面板與文字對話框共用）。
 
@@ -195,7 +198,28 @@
   - 縮小時線寬（下限 `MIN_LINE_WIDTH` = 1）、字級（下限 `MIN_FONT_SIZE` = 6）、馬賽克色塊（2–80）按 `scale` 縮放；其他操作不改這些值。
   - 裁切（`drop_outside=True`）會刪除與新圖片範圍完全不相交的標註；部分在範圍內的保留。
   - `paintEvent` 繪製標註時裁切到圖片範圍，與匯出一致。
-- 標註只存在於開啟中的 Canvas。存檔輸出平面影像，重新開啟檔案不會還原標註；存檔後同一頁籤仍可繼續編輯標註。
+- 標註存在於開啟中的 Canvas。存成一般 PNG、JPG 等格式輸出平面影像，重新開啟不會還原標註；存成 `.fshot.png` 則把標註與原始底圖嵌入檔案，詳見下節。存檔後同一頁籤仍可繼續編輯。
+
+### 可再編輯的 PNG（`.fshot.png`）
+
+`editable_png.py` 負責讀寫：
+
+| 項目 | 設計 |
+| --- | --- |
+| 檔案 | 一般 PNG（內容是合成後的圖片），在 `IEND` 前插入私有區塊 `fsHT`。Qt 的 `QImage.save` 不能寫自訂區塊，所以先編成 PNG 位元組再以 `_insert_chunk` 插入並計算 CRC |
+| 區塊名稱 | 第一個字母小寫（輔助）、第二個小寫（私有）、第四個大寫（不可複製）：不認得的程式會略過它，修改像素的守規矩工具會丟掉它 |
+| 區塊內容 | ZIP：`manifest.json`（格式版本、可見像素雜湊、尺寸）、`base.png`（無標註的底圖，無損，不再壓縮）、`annotations.json` |
+| 判斷依據 | 開啟時看區塊，不看檔名，所以改名後仍可編輯 |
+| 檔案大小 | 約一般 PNG 的 2 倍 |
+
+- **像素雜湊**：manifest 保存可見圖片轉成 `Format_ARGB32` 後的 SHA-256（含尺寸）。檔案自己的雜湊無法放進檔案內，所以改用解碼後像素。開啟時重新計算，不吻合就回傳 `None`，以一般圖片開啟，避免把舊標註蓋在被其他程式改過的圖上。
+- **容錯**：沒有區塊、CRC 錯誤、ZIP 損毀、格式版本較新、出現不認得的標註種類、數值不是有限數字，`read()` 一律回傳 `None`，不拋例外，退回一般圖片。
+- **序列化**：每個標註轉成 `{"type": ..., ...}`，顏色用 `#aarrggbb`，列舉用其值。馬賽克必須先於矩形判斷（它是子類別）。
+- **檔名規則**：`is_editable_path` 以 `.fshot.png` 結尾即視為可編輯；`resolve_save_target` 先看輸入的檔名，只有檔名沒有副檔名或是一般 `.png` 時才套用所選的檔案類型。`Ctrl+S` 依檔名決定格式，從一般 PNG 開啟的檔案不會被升級。
+- **存檔流程**（`main_window._save_to_path`）：目標是 `.fshot.png` 且有標註時，先在有馬賽克的情況下以 `MessageDialog.question` 警告（每次），再寫入 `*.tmp` 並 `os.replace`，失敗清除暫存檔。沒有標註時只寫一般 PNG。`SAVE_EDITABLE_KEY` 記住上次在對話框選的類型。
+- **重新命名**：`with_marker` 確保改名後仍以 `.fshot` 結尾。
+- **開啟**：`_open_image_path` 對 `.png` 讀入位元組，`read()` 有結果就以還原的底圖建立頁籤並呼叫 `ImageCanvas.set_annotations`（清空復原紀錄、不發出 `changed`），頁籤是乾淨狀態；復原紀錄不保存，重開後從空歷史開始。
+- **隱私**：嵌入的是未打馬賽克的原圖，這是可再編輯的必然代價。對策是檔名記號、對話框類型名稱、有馬賽克時的警告，以及剪貼簿與拖曳輸出一律是平面圖。
 
 文字標註由 `dialogs.py` 的 `TextDialog` 輸入。字型下拉清單隱藏名稱以 `.` 開頭的系統字型，若目前字型就是其中之一，改以「系統字型」項目表示並保留真實名稱。預設字型取自 `QGuiApplication.font().family()`，原因見[已知的 Qt 陷阱](qt-pitfalls.md)。
 
@@ -208,6 +232,7 @@
 目前測試以輕量單元測試和 Qt offscreen smoke 為主：
 
 - `tests/test_canvas.py`、`tests/test_shape_constraints.py`: 標註物件的匯出、選取、移動、調整、樣式、馬賽克、文字對話框與復原，以及禁用游標的原始碼檢查。
+- `tests/test_editable_png.py`: `.fshot.png` 的來回讀寫、被修改或損毀檔案的退回、檔名規則、馬賽克警告、存檔對話框與重新命名。
 - `tests/test_document.py`: tab title、dirty/save 狀態、文件 reindex。
 - `tests/test_icons.py`: 工作列與系統匣圖示在原生槽位尺寸中的不透明圖案占比，以及工具圖示的視覺置中。
 - `tests/test_main_window.py`: 工具列按鈕尺寸、標籤溢出箭頭的位置與捲動邊界、清單選頁、視窗縮放及圖片捲軸排除 Canvas padding 的幾何與補白元件。

@@ -163,8 +163,28 @@ Good to know:
   - Text stays upright and is never mirrored; only its position follows (its center is mapped).
   - Downscaling also scales line widths, text sizes, and mosaic block sizes proportionally; text never goes below 6 pt.
   - Cropping deletes annotations that fall completely outside the crop (Undo brings them back) and keeps partly visible ones, whose overflow is cut off when saved.
-- Annotations live only in the open tab. A saved image file is the flattened result, so reopening it does not bring the annotations back as editable objects.
+- Saving as a plain PNG, JPG, or another format writes the flattened picture, so reopening it does not bring the annotations back. To keep editing later, save as `.fshot.png` (next section).
 - A moved mosaic re-samples the base image, so it hides whatever is under its new position.
+
+## Saving editable files (.fshot.png)
+
+When saving you can choose whether the annotations go into the file too, so they can still be selected and changed after reopening.
+
+| Save type | File name | Contents | Good for |
+| --- | --- | --- | --- |
+| PNG Image | `shot.png` | The flattened picture only | Sharing, pasting into documents |
+| FShot editable PNG (includes the original image) | `shot.fshot.png` | The flattened picture plus the un-annotated original and every annotation object | Continuing to edit yourself |
+| JPEG Image | `shot.jpg` | The flattened picture only | Smaller files |
+
+- **How**: in Save As, choose the “FShot editable PNG” file type, or simply type a name ending in `.fshot.png`. Drag a `.fshot.png` into FShot to keep editing. FShot remembers your last choice; the default is a plain PNG.
+- **Other software**: a `.fshot.png` is an ordinary PNG. Any viewer, browser, or document editor opens it and shows the flattened picture; only FShot reads the extra data.
+- **File size**: the file holds a second copy of the picture, so it is roughly twice the size of a plain PNG.
+- **Save rules**: `Ctrl+S` writes back the same type, decided by the file name. A file opened as a plain PNG is never quietly turned into a `.fshot.png`; use Save As to change the type.
+- **Renaming**: renaming a tab always keeps `.fshot`, so a bare new name cannot turn it into an ordinary file name.
+- **Changed by another program**: if the picture is modified outside FShot (for example re-saved from a photo editor), the embedded annotations no longer match. FShot then opens it as a plain picture instead of covering it with stale annotations.
+- **Copy and drag**: copying to the clipboard always gives the flattened picture only, without the original or annotations.
+
+Privacy note: a `.fshot.png` contains the **original image without annotations**, including whatever your mosaics hide, and anyone who receives the file can extract it. Save a plain PNG before sharing. When the picture has a mosaic, FShot warns you every time you save as `.fshot.png`. Some sites and messengers rename files, so the name is a reminder, not a safeguard.
 
 ## Split panes
 

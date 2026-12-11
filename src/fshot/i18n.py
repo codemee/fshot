@@ -178,6 +178,12 @@ TRANSLATIONS = {
         "off": "Off",
         "line_color_dialog": "Line color",
         "save_screenshot": "Save Screenshot",
+        "save_filter_editable": "FShot editable PNG, includes the original image (*.fshot.png)",
+        "editable_mosaic_warning": (
+            "This file will contain the original image, including the content your mosaics hide. "
+            "Anyone you share it with can recover it. Save it as a plain PNG before sharing.\n\n"
+            "Save anyway?"
+        ),
         "close_discard_all": "Close FShot and discard unsaved screenshots?",
         "close_discard_tab": "Close {title} and discard changes?",
         "save_failed": "Could not save {path}",
@@ -373,6 +379,11 @@ TRANSLATIONS = {
         "off": "關閉",
         "line_color_dialog": "線條顏色",
         "save_screenshot": "儲存截圖",
+        "save_filter_editable": "FShot 可編輯 PNG（含原圖）(*.fshot.png)",
+        "editable_mosaic_warning": (
+            "此檔案會內含原始圖片，包含被馬賽克遮住的內容，取得檔案的人可以還原。"
+            "分享前請改存一般 PNG。\n\n仍要儲存嗎？"
+        ),
         "close_discard_all": "關閉 FShot 並捨棄尚未儲存的截圖？",
         "close_discard_tab": "關閉 {title} 並捨棄變更？",
         "save_failed": "無法儲存至 {path}",

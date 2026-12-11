@@ -88,6 +88,15 @@ class ImageCanvas(QWidget):
     def annotations(self) -> list[Annotation]:
         return list(self._items)
 
+    def set_annotations(self, items: list[Annotation]) -> None:
+        """Install annotations restored from a file; this starts a fresh edit history."""
+        self._items = list(items)
+        self._selected = None
+        self._drag = None
+        self._undo.clear()
+        self._style_key = None
+        self.update()
+
     @property
     def selected_annotation(self) -> Annotation | None:
         return self._selected
