@@ -567,3 +567,38 @@ def test_text_dialog_keeps_newlines_and_confirms_with_ctrl_enter(qt_app):
     QTest.keyClick(dialog.edit, Qt.Key.Key_Return, Qt.KeyboardModifier.ControlModifier)
     assert dialog.result() == dialog.DialogCode.Accepted
     TextDialog._remembered_size = None
+
+class _FakeFontDatabase:
+    @staticmethod
+    def families():
+        return [".Apple Color Emoji UI", "Arial", ".AppleSystemUIFont", "Zed Mono"]
+
+
+def test_text_dialog_hides_dotted_system_fonts_behind_a_readable_entry(qt_app, monkeypatch):
+    from fshot import dialogs
+    from fshot.dialogs import TextDialog
+    from fshot.i18n import LanguageManager
+
+    monkeypatch.setattr(dialogs, "QFontDatabase", _FakeFontDatabase)
+    dialog = TextDialog(None, "x", ".AppleSystemUIFont", 24, QColor("black"))
+    items = [dialog.font_box.itemText(i) for i in range(dialog.font_box.count())]
+
+    assert not any(name.startswith(".") for name in items)
+    assert items == [LanguageManager().text("system_font"), "Arial", "Zed Mono"]
+    # The readable entry still stands for the hidden family, so drawing is unchanged.
+    assert dialog.font_family() == ".AppleSystemUIFont"
+    dialog.font_box.setCurrentIndex(1)
+    assert dialog.font_family() == "Arial"
+    dialog.font_box.setCurrentIndex(0)
+    assert dialog.font_family() == ".AppleSystemUIFont"
+
+
+def test_text_dialog_regular_default_font_has_no_system_font_entry(qt_app, monkeypatch):
+    from fshot import dialogs
+    from fshot.dialogs import TextDialog
+
+    monkeypatch.setattr(dialogs, "QFontDatabase", _FakeFontDatabase)
+    dialog = TextDialog(None, "x", "Zed Mono", 24, QColor("black"))
+
+    assert dialog.font_box.count() == 2
+    assert dialog.font_family() == "Zed Mono"

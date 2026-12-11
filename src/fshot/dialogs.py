@@ -267,13 +267,20 @@ class TextDialog(QDialog):
         self.font_box = QComboBox()
         self.font_box.setToolTip(language.text("font"))
         self.font_box.setMaxVisibleItems(14)
-        self.font_box.addItems(QFontDatabase.families())
-        index = self.font_box.findText(font_family)
-        if index >= 0:
-            self.font_box.setCurrentIndex(index)
-        elif font_family:
-            self.font_box.insertItem(0, font_family)
+        # Names starting with "." are the platform's hidden system faces (for example
+        # macOS's .AppleSystemUIFont); they are not meant to be picked by name.
+        self.font_box.addItems([name for name in QFontDatabase.families() if not name.startswith(".")])
+        if font_family.startswith("."):
+            # Keep the system font reachable, under a readable name.
+            self.font_box.insertItem(0, language.text("system_font"), font_family)
             self.font_box.setCurrentIndex(0)
+        else:
+            index = self.font_box.findText(font_family)
+            if index >= 0:
+                self.font_box.setCurrentIndex(index)
+            elif font_family:
+                self.font_box.insertItem(0, font_family)
+                self.font_box.setCurrentIndex(0)
         self.size_spin = ArrowSpinBox()
         self.size_spin.setToolTip(language.text("font_size"))
         self.size_spin.setRange(6, 200)
@@ -319,7 +326,7 @@ class TextDialog(QDialog):
 
     def _update_preview(self, *_args) -> None:
         # Preview at the real size (capped); the field never gets smaller than one line.
-        font = QFont(self.font_box.currentText(), min(self.size_spin.value(), self.PREVIEW_MAX_POINTS))
+        font = QFont(self.font_family(), min(self.size_spin.value(), self.PREVIEW_MAX_POINTS))
         self.edit.setFont(font)
         self.edit.setMinimumHeight(max(32, QFontMetrics(font).lineSpacing() + 18))
 
@@ -327,7 +334,8 @@ class TextDialog(QDialog):
         return self.edit.toPlainText()
 
     def font_family(self) -> str:
-        return self.font_box.currentText()
+        # The real family: the "system font" entry carries its hidden name as data.
+        return self.font_box.currentData() or self.font_box.currentText()
 
     def font_size(self) -> int:
         return self.size_spin.value()
