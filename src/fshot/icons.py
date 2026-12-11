@@ -21,6 +21,7 @@ RED = QColor("#e03131")
 # Bounds of the artwork's geometry on its drawing grid, excluding empty canvas.
 _TOOL_BOUNDS = {
     "screen_mode": (3.75, 3.75, 16.5, 15.75),
+    "select": (7.5, 4.5, 10, 15),
     "pen": (4.5, 4.5, 15, 15),
     "line": (5.25, 6, 13.5, 12),
     "arrow": (5.25, 6, 12.75, 12.75),
@@ -222,6 +223,21 @@ def _draw_tool_icon(
         painter.drawRoundedRect(QRectF(3.75, 3.75, 16.5, 12), 1.5, 1.5)
         painter.drawLine(12, 15.75, 12, 19.5)
         painter.drawLine(7.5, 19.5, 16.5, 19.5)
+    elif name == "select":
+        # A pointer arrow: the standard "select" cursor silhouette.
+        painter.drawPolygon(
+            QPolygonF(
+                [
+                    QPointF(7.5, 4.5),
+                    QPointF(7.5, 17.25),
+                    QPointF(10.75, 14.25),
+                    QPointF(13.25, 19.5),
+                    QPointF(15.5, 18.5),
+                    QPointF(13.1, 13.5),
+                    QPointF(17.5, 13.5),
+                ]
+            )
+        )
     elif name == "pen":
         # A single outline, with only the end cap and pencil-tip seams.
         path = QPainterPath(QPointF(4.5, 19.5))

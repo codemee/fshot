@@ -34,10 +34,11 @@ def test_shift_line_previews_and_draws_axis_aligned(qt_app,end,expected):
     assert canvas._preview == expected
     mouse(canvas,QEvent.Type.MouseButtonRelease,end,True)
     midpoint=(QPoint(50,50)+expected)/2
-    assert canvas.image.pixelColor(midpoint).red() > canvas.image.pixelColor(midpoint).green()
+    exported=canvas.export_image()
+    assert exported.pixelColor(midpoint).red() > exported.pixelColor(midpoint).green()
     assert canvas.can_undo
     canvas.undo()
-    assert canvas.image.pixelColor(midpoint) == QColor('white')
+    assert canvas.export_image().pixelColor(midpoint) == QColor('white')
 
 
 def test_shift_press_and_release_update_preview_without_moving(qt_app):
@@ -62,9 +63,9 @@ def test_shift_shapes_keep_equal_sides_and_stay_inside_image(qt_app,shape,end):
     assert 0 <= preview.x() < 200 and 0 <= preview.y() < 180
     mouse(canvas,QEvent.Type.MouseButtonRelease,end,True)
     assert canvas._preview is None
-    assert canvas.image != make_canvas().image
+    assert canvas.export_image() != make_canvas().export_image()
     canvas.undo()
-    assert canvas.image == make_canvas().image
+    assert canvas.export_image() == make_canvas().export_image()
 
 
 def test_ellipse_and_rectangle_draw_distinct_outlines(qt_app):
@@ -73,7 +74,7 @@ def test_ellipse_and_rectangle_draw_distinct_outlines(qt_app):
         canvas=make_canvas();canvas.set_tool(Tool.RECTANGLE);canvas.settings.shape_style=shape
         mouse(canvas,QEvent.Type.MouseButtonPress,QPoint(40,40))
         mouse(canvas,QEvent.Type.MouseButtonRelease,QPoint(140,100))
-        images.append(canvas.image.copy())
+        images.append(canvas.export_image())
     assert images[0] != images[1]
     assert images[0].pixelColor(40,40) != QColor('white')
     assert images[1].pixelColor(40,40) == QColor('white')

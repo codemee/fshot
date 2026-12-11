@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-import math
+from dataclasses import dataclass
 
-from PySide6.QtCore import QPoint, QPointF, QRect, Qt, Signal
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QCursor,
-    QFont,
     QImage,
     QMouseEvent,
     QPainter,
@@ -15,12 +14,33 @@ from PySide6.QtGui import (
     QPixmap,
     QTransform,
 )
-from PySide6.QtWidgets import QInputDialog, QSizePolicy, QWidget
+from PySide6.QtWidgets import QSizePolicy, QWidget
 
-from fshot.settings import DrawingSettings, LineEndStyle, ShapeStyle, Tool
+from fshot.annotations import (
+    Annotation,
+    LineAnnotation,
+    MosaicAnnotation,
+    PenAnnotation,
+    RectAnnotation,
+    TextAnnotation,
+)
+from fshot.dialogs import TextDialog
+from fshot.settings import DrawingSettings, Tool
 
 CANVAS_PADDING = 14
 HANDLE_SIZE = 8
+# How close (in widget pixels) a click must be to an annotation to select it.
+HIT_TOLERANCE = 6
+MAX_UNDO = 50
+
+
+@dataclass
+class _Drag:
+    """An in-progress move/resize of the selected annotation."""
+
+    kind: str  # "move" or a handle name
+    last: QPointF
+    pushed: bool = False
 
 
 class ImageCanvas(QWidget):
@@ -29,27 +49,47 @@ class ImageCanvas(QWidget):
 
     def __init__(self, image: QImage, settings: DrawingSettings) -> None:
         super().__init__()
-        self.image = image.convertToFormat(QImage.Format.Format_ARGB32)
+        # The screenshot itself. Line/rectangle/pen/text live in ``_items`` and are
+        # only merged into the pixels when exporting (or before a geometry edit).
+        self._base = image.convertToFormat(QImage.Format.Format_ARGB32)
+        self._items: list[Annotation] = []
+        self._selected: Annotation | None = None
+        self._drag: _Drag | None = None
+        self._style_key: tuple | None = None
         self.settings = settings
         self.tool = Tool.PEN
         self.zoom = 1.0
         self._start: QPoint | None = None
-        self._last: QPoint | None = None
         self._preview: QPoint | None = None
         self._raw_preview: QPoint | None = None
+        self._pen_points: list[QPointF] = []
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self._crop_rect = QRect(0, 0, self.image.width(), self.image.height())
+        self._crop_rect = QRect(0, 0, self._base.width(), self._base.height())
         self._crop_handle: str | None = None
         self._crop_start_rect: QRect | None = None
-        self._undo: list[QImage] = []
+        # Each entry is (base image or None when unchanged, annotation snapshot).
+        self._undo: list[tuple[QImage | None, list[Annotation]]] = []
         self.setMouseTracking(True)
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self._sync_size()
         self._update_cursor()
 
     @property
+    def image(self) -> QImage:
+        """The base screenshot, without editable annotations."""
+        return self._base
+
+    @property
     def can_undo(self) -> bool:
         return bool(self._undo)
+
+    @property
+    def annotations(self) -> list[Annotation]:
+        return list(self._items)
+
+    @property
+    def selected_annotation(self) -> Annotation | None:
+        return self._selected
 
     @property
     def measurement(self) -> tuple[int, int] | None:
@@ -63,8 +103,10 @@ class ImageCanvas(QWidget):
     def set_tool(self, tool: Tool) -> None:
         if self.tool is Tool.MEASURE and tool is not Tool.MEASURE:
             self._start = None
-            self._last = None
             self._preview = None
+        if tool is not Tool.SELECT:
+            self._selected = None
+            self._drag = None
         self.tool = tool
         self._update_cursor()
         self.update()
@@ -84,33 +126,39 @@ class ImageCanvas(QWidget):
     def undo(self) -> None:
         if not self._undo:
             return
-        self.image = self._undo.pop()
+        base, items = self._undo.pop()
+        if base is not None:
+            self._base = base
+        self._items = items
+        self._selected = None
+        self._drag = None
+        self._style_key = None
         self._image_geometry_changed()
 
     def rotate_clockwise(self) -> None:
-        self._push_undo()
-        self.image = self.image.transformed(QTransform().rotate(90))
+        self._begin_base_edit()
+        self._base = self._base.transformed(QTransform().rotate(90))
         self._image_geometry_changed()
 
     def flip_horizontal(self) -> None:
-        self._push_undo()
-        self.image = self.image.flipped(Qt.Orientation.Horizontal)
+        self._begin_base_edit()
+        self._base = self._base.flipped(Qt.Orientation.Horizontal)
         self._image_geometry_changed()
 
     def flip_vertical(self) -> None:
-        self._push_undo()
-        self.image = self.image.flipped(Qt.Orientation.Vertical)
+        self._begin_base_edit()
+        self._base = self._base.flipped(Qt.Orientation.Vertical)
         self._image_geometry_changed()
 
     def scale_down(self, percent: int) -> bool:
         if not 1 <= percent < 100:
             return False
-        width = max(1, round(self.image.width() * percent / 100))
-        height = max(1, round(self.image.height() * percent / 100))
-        if width == self.image.width() and height == self.image.height():
+        width = max(1, round(self._base.width() * percent / 100))
+        height = max(1, round(self._base.height() * percent / 100))
+        if width == self._base.width() and height == self._base.height():
             return False
-        self._push_undo()
-        self.image = self.image.scaled(
+        self._begin_base_edit()
+        self._base = self._base.scaled(
             width,
             height,
             Qt.AspectRatioMode.IgnoreAspectRatio,
@@ -120,7 +168,17 @@ class ImageCanvas(QWidget):
         return True
 
     def export_image(self) -> QImage:
-        return self.image.copy()
+        """Return the base image with every annotation painted onto a copy."""
+        image = self._base.copy()
+        if self._items:
+            painter = QPainter(image)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            for item in self._items:
+                item.paint(painter, self._base)
+            painter.end()
+        return image
+
+    # ------------------------------------------------------------------ painting
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
@@ -128,39 +186,68 @@ class ImageCanvas(QWidget):
         target = QRect(
             CANVAS_PADDING,
             CANVAS_PADDING,
-            int(self.image.width() * self.zoom),
-            int(self.image.height() * self.zoom),
+            int(self._base.width() * self.zoom),
+            int(self._base.height() * self.zoom),
         )
-        painter.drawImage(target, self.image)
+        painter.drawImage(target, self._base)
         self._draw_crop_handles(painter)
+
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.translate(CANVAS_PADDING, CANVAS_PADDING)
+        painter.scale(self.zoom, self.zoom)
+        for item in self._items:
+            item.paint(painter, self._base)
+        preview = self._preview_annotation()
+        if preview is not None:
+            preview.paint(painter, self._base)
+        painter.restore()
+
+        self._draw_selection(painter)
         if (
             self._start is not None
             and self._preview is not None
-            and self.tool in {Tool.LINE, Tool.RECTANGLE, Tool.MEASURE, Tool.MOSAIC}
+            and self.tool in {Tool.MEASURE, Tool.MOSAIC}
         ):
             painter.setBrush(Qt.BrushStyle.NoBrush)
             rect = QRect(self._to_widget(self._start), self._to_widget(self._preview)).normalized()
             if self.tool == Tool.MOSAIC:
                 self._draw_selection_rect(painter, rect)
-            elif self.tool == Tool.MEASURE:
-                self._draw_measurement(painter, rect, self._to_widget(self._preview))
-            elif self.tool == Tool.LINE:
-                pen = QPen(self.settings.color, max(1, int(self.settings.line_width * self.zoom)))
-                pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-                pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-                painter.setPen(pen)
-                self._draw_line(
-                    painter,
-                    self._to_widget(self._start),
-                    self._to_widget(self._preview),
-                    scaled=True,
-                )
             else:
-                pen = QPen(self.settings.color, max(1, int(self.settings.line_width * self.zoom)))
-                pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-                pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-                painter.setPen(pen)
-                self._draw_shape(painter, rect)
+                self._draw_measurement(painter, rect, self._to_widget(self._preview))
+
+    def _preview_annotation(self) -> Annotation | None:
+        if self._start is None:
+            return None
+        if self.tool is Tool.PEN:
+            return PenAnnotation(self._pen_points, self.settings.color, self.settings.line_width)
+        if self._preview is None:
+            return None
+        if self.tool is Tool.LINE:
+            return self._make_line(self._start, self._preview)
+        if self.tool is Tool.RECTANGLE:
+            return self._make_rect(self._start, self._preview)
+        return None
+
+    def _make_line(self, start: QPoint, end: QPoint) -> LineAnnotation:
+        return LineAnnotation(
+            QPointF(start),
+            QPointF(end),
+            self.settings.color,
+            self.settings.line_width,
+            self.settings.line_start_style,
+            self.settings.line_end_style,
+        )
+
+    def _make_rect(self, start: QPoint, end: QPoint) -> RectAnnotation:
+        return RectAnnotation(
+            QRectF(QRect(start, end).normalized()),
+            self.settings.color,
+            self.settings.line_width,
+            self.settings.shape_style,
+        )
+
+    # -------------------------------------------------------------------- mouse
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() != Qt.MouseButton.LeftButton:
@@ -173,49 +260,56 @@ class ImageCanvas(QWidget):
         point = self._to_image(event.position().toPoint())
         if not self._contains(point):
             return
+        if self.tool is Tool.SELECT:
+            self.setFocus(Qt.FocusReason.MouseFocusReason)
+            self._press_select(event.position())
+            return
         if self.tool == Tool.TEXT:
             self._place_text(point)
             return
-        if self.tool is not Tool.MEASURE:
-            self._push_undo()
         self.setFocus(Qt.FocusReason.MouseFocusReason)
         self._start = point
         self._raw_preview = point
-        self._last = point
         self._preview = point
+        self._pen_points = [QPointF(point)] if self.tool is Tool.PEN else []
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         if self._crop_handle and self._crop_start_rect:
             self._drag_crop_handle(event.position().toPoint())
             self.update()
             return
+        if self._drag is not None:
+            self._drag_selected(event)
+            return
         handle = self._crop_handle_at(event.position().toPoint()) if self._start is None else None
         if handle:
             self.setCursor(self._cursor_for_crop_handle(handle))
+            return
+        if self.tool is Tool.SELECT:
+            self._update_select_cursor(event.position())
             return
         self._update_cursor()
         if self._start is None:
             return
         point = self._to_image(event.position().toPoint())
         point = self._clamp(point)
-        if self.tool == Tool.PEN and self._last:
-            painter = QPainter(self.image)
-            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-            painter.setPen(self._pen())
-            painter.drawLine(self._last, point)
-            self._last = point
-            self.changed.emit()
+        if self.tool == Tool.PEN and self._pen_points:
+            if QPointF(point) != self._pen_points[-1]:
+                self._pen_points.append(QPointF(point))
         self._raw_preview = point
         self._preview = self._constrained_point(point, bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier))
         self.update()
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         if self._crop_handle:
-            if self._crop_rect != QRect(0, 0, self.image.width(), self.image.height()):
+            if self._crop_rect != QRect(0, 0, self._base.width(), self._base.height()):
                 self._apply_crop()
             self._crop_handle = None
             self._crop_start_rect = None
             self.update()
+            return
+        if self._drag is not None:
+            self._finish_drag()
             return
         if event.button() != Qt.MouseButton.LeftButton or self._start is None:
             return
@@ -223,35 +317,196 @@ class ImageCanvas(QWidget):
             self._clamp(self._to_image(event.position().toPoint())),
             bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier))
         if self.tool == Tool.LINE:
-            painter = QPainter(self.image)
-            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-            painter.setPen(self._pen())
-            self._draw_line(painter, self._start, end, scaled=False)
-            self.changed.emit()
+            if end != self._start:
+                self._add_item(self._make_line(self._start, end))
         elif self.tool == Tool.RECTANGLE:
-            painter = QPainter(self.image)
-            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-            painter.setPen(self._pen())
-            self._draw_shape(painter, QRect(self._start, end).normalized())
-            self.changed.emit()
+            if end != self._start:
+                self._add_item(self._make_rect(self._start, end))
+        elif self.tool == Tool.PEN:
+            if len(self._pen_points) >= 2:
+                self._add_item(
+                    PenAnnotation(self._pen_points, self.settings.color, self.settings.line_width)
+                )
         elif self.tool == Tool.MOSAIC:
-            self._apply_mosaic(QRect(self._start, end).normalized())
-            self.changed.emit()
+            self._add_mosaic(QRect(self._start, end).normalized())
         elif self.tool == Tool.MEASURE:
             self._preview = end
-            self._last = None
             self.update()
             return
         self._start = None
-        self._last = None
         self._preview = None
+        self._pen_points = []
         self.update()
 
-    def _draw_shape(self, painter: QPainter, rect: QRect) -> None:
-        if self.settings.shape_style is ShapeStyle.ELLIPSE:
-            painter.drawEllipse(rect)
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
+        if self.tool is Tool.SELECT and event.button() == Qt.MouseButton.LeftButton:
+            item = self._item_at(self._to_image_f(event.position()))
+            if isinstance(item, TextAnnotation):
+                self._selected = item
+                self._edit_text(item)
+                return
+        super().mouseDoubleClickEvent(event)
+
+    # ---------------------------------------------------------------- selection
+
+    def _press_select(self, widget_pos: QPointF) -> None:
+        if self._selected is not None:
+            name = self._handle_at(self._selected, widget_pos)
+            if name:
+                self._drag = _Drag(name, self._to_image_f(widget_pos))
+                return
+        item = self._item_at(self._to_image_f(widget_pos))
+        self._selected = item
+        self._style_key = None
+        if item is not None:
+            self._drag = _Drag("move", self._to_image_f(widget_pos))
+        self._update_select_cursor(widget_pos)
+        self.update()
+
+    def _item_at(self, point: QPointF) -> Annotation | None:
+        tolerance = HIT_TOLERANCE / self.zoom
+        for item in reversed(self._items):
+            if item.hit_test(point, tolerance):
+                return item
+        return None
+
+    def _handle_at(self, item: Annotation, widget_pos: QPointF) -> str | None:
+        half = HANDLE_SIZE / 2 + 2
+        for name, point in item.handles().items():
+            center = self._to_widget_f(point)
+            if abs(center.x() - widget_pos.x()) <= half and abs(center.y() - widget_pos.y()) <= half:
+                return name
+        return None
+
+    def _drag_selected(self, event: QMouseEvent) -> None:
+        drag, item = self._drag, self._selected
+        if drag is None or item is None:
+            return
+        point = self._to_image_f(event.position())
+        if drag.kind == "move":
+            dx, dy = point.x() - drag.last.x(), point.y() - drag.last.y()
+            if dx == 0 and dy == 0:
+                return
+            self._ensure_drag_undo(drag)
+            item.move_by(dx, dy)
+            drag.last = point
         else:
-            painter.drawRect(rect)
+            point = self._clamp_f(point)
+            if isinstance(item, LineAnnotation) and event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+                anchor = item.end if drag.kind == "start" else item.start
+                point = self._axis_aligned(anchor, point)
+            self._ensure_drag_undo(drag)
+            item.set_handle(drag.kind, point)
+        self.update()
+
+    def _ensure_drag_undo(self, drag: _Drag) -> None:
+        # Snapshot lazily so a plain click on an item does not create an undo step.
+        if not drag.pushed:
+            self._push_undo()
+            drag.pushed = True
+
+    def _finish_drag(self) -> None:
+        drag, item = self._drag, self._selected
+        self._drag = None
+        if drag is None:
+            return
+        if item is not None:
+            item.finish_edit()
+        if drag.pushed:
+            self.changed.emit()
+        self.update()
+
+    def apply_style(self, **style) -> bool:
+        """Restyle the selected annotation (color, width, font_family, font_size).
+
+        Consecutive edits of the same property on the same object, such as dragging
+        a slider, share one undo step.
+        """
+        item = self._selected
+        if item is None or item not in self._items:
+            return False
+        style = {key: value for key, value in style.items() if value is not None}
+        if not item.clone().set_style(**style):
+            return False
+        key = (id(item), tuple(sorted(style)))
+        if key != self._style_key:
+            self._push_undo()
+            self._style_key = key
+        item.set_style(**style)
+        self.changed.emit()
+        self.update()
+        return True
+
+    def delete_selected(self) -> bool:
+        if self._selected is None or self._selected not in self._items:
+            return False
+        self._push_undo()
+        self._items.remove(self._selected)
+        self._selected = None
+        self._drag = None
+        self.changed.emit()
+        self.update()
+        return True
+
+    def _ask_text(self, text: str, family: str, size: int, color: QColor) -> tuple[str, str, int] | None:
+        """Show the text dialog; return (text, font family, size) or None if cancelled."""
+        dialog = TextDialog(self, text, family, size, color)
+        if dialog.exec() != TextDialog.DialogCode.Accepted or not dialog.text():
+            return None
+        return dialog.text(), dialog.font_family(), dialog.font_size()
+
+    def _edit_text(self, item: TextAnnotation) -> None:
+        answer = self._ask_text(item.text, item.font_family, item.font_size, item.color)
+        if answer is None:
+            return
+        text, family, size = answer
+        if (text, family, size) == (item.text, item.font_family, item.font_size):
+            return
+        self._push_undo()
+        item.text = text
+        item.set_style(font_family=family, font_size=size)
+        # Remember the choice for the next text, as with color and width.
+        self.settings.font_family, self.settings.font_size = family, size
+        self.changed.emit()
+        self.update()
+
+    def _update_select_cursor(self, widget_pos: QPointF) -> None:
+        if self._selected is not None:
+            name = self._handle_at(self._selected, widget_pos)
+            if name:
+                self.setCursor(self._cursor_for_annotation_handle(name))
+                return
+        if self._item_at(self._to_image_f(widget_pos)) is not None:
+            self.setCursor(Qt.CursorShape.SizeAllCursor)
+        else:
+            self.setCursor(Qt.CursorShape.ArrowCursor)
+
+    def _cursor_for_annotation_handle(self, name: str) -> Qt.CursorShape:
+        if name in {"start", "end"}:
+            return Qt.CursorShape.CrossCursor
+        return self._cursor_for_crop_handle(name)
+
+    def _draw_selection(self, painter: QPainter) -> None:
+        item = self._selected
+        if item is None:
+            return
+        bounds = item.bounds()
+        rect = QRectF(self._to_widget_f(bounds.topLeft()), self._to_widget_f(bounds.bottomRight()))
+        painter.save()
+        accent = QColor("#1971c2")
+        pen = QPen(accent, 1, Qt.PenStyle.DashLine)
+        painter.setPen(pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRect(rect)
+        painter.setPen(QPen(accent, 1))
+        painter.setBrush(QColor("#ffffff"))
+        half = HANDLE_SIZE / 2
+        for point in item.handles().values():
+            center = self._to_widget_f(point)
+            painter.drawRect(QRectF(center.x() - half, center.y() - half, HANDLE_SIZE, HANDLE_SIZE))
+        painter.restore()
+
+    # --------------------------------------------------------------- constraints
 
     def _constrained_point(self, point: QPoint, shift: bool) -> QPoint:
         if not shift or self._start is None:
@@ -261,11 +516,18 @@ class ImageCanvas(QWidget):
             return QPoint(point.x(), self._start.y()) if abs(dx) >= abs(dy) else QPoint(self._start.x(), point.y())
         if self.tool is Tool.RECTANGLE:
             sx, sy = (-1 if dx < 0 else 1), (-1 if dy < 0 else 1)
-            room_x = self._start.x() if sx < 0 else self.image.width() - 1 - self._start.x()
-            room_y = self._start.y() if sy < 0 else self.image.height() - 1 - self._start.y()
+            room_x = self._start.x() if sx < 0 else self._base.width() - 1 - self._start.x()
+            room_y = self._start.y() if sy < 0 else self._base.height() - 1 - self._start.y()
             size = min(max(abs(dx), abs(dy)), room_x, room_y)
             return self._start + QPoint(sx * size, sy * size)
         return point
+
+    @staticmethod
+    def _axis_aligned(anchor: QPointF, point: QPointF) -> QPointF:
+        dx, dy = point.x() - anchor.x(), point.y() - anchor.y()
+        if abs(dx) >= abs(dy):
+            return QPointF(point.x(), anchor.y())
+        return QPointF(anchor.x(), point.y())
 
     def _shift_preview(self, pressed: bool) -> None:
         if self._start is not None and self._raw_preview is not None:
@@ -275,6 +537,18 @@ class ImageCanvas(QWidget):
     def keyPressEvent(self, event) -> None:
         if event.key() == Qt.Key.Key_Shift:
             self._shift_preview(True)
+        elif self.tool is Tool.SELECT and event.key() in {Qt.Key.Key_Delete, Qt.Key.Key_Backspace}:
+            self.delete_selected()
+        elif (
+            self.tool is Tool.SELECT
+            and isinstance(self._selected, TextAnnotation)
+            and event.key() in {Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_F2}
+        ):
+            self._edit_text(self._selected)
+        elif self.tool is Tool.SELECT and event.key() == Qt.Key.Key_Escape and self._selected is not None:
+            self._selected = None
+            self._drag = None
+            self.update()
         else:
             super().keyPressEvent(event)
 
@@ -284,92 +558,56 @@ class ImageCanvas(QWidget):
         else:
             super().keyReleaseEvent(event)
 
+    # ------------------------------------------------------------------- editing
+
     def _place_text(self, point: QPoint) -> None:
-        text, ok = QInputDialog.getText(self, "Text", "Text")
-        if not ok or not text:
+        answer = self._ask_text("", self.settings.font_family, self.settings.font_size, self.settings.color)
+        if answer is None:
             return
-        self._push_undo()
-        painter = QPainter(self.image)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        painter.setPen(self.settings.color)
-        painter.setFont(QFont(self.settings.font_family, self.settings.font_size))
-        painter.drawText(point, text)
-        self.changed.emit()
+        text, family, size = answer
+        self.settings.font_family, self.settings.font_size = family, size
+        self._add_item(TextAnnotation(QPointF(point), text, self.settings.color, family, size))
         self.update()
 
-    def _apply_mosaic(self, rect: QRect) -> None:
-        rect = rect.intersected(QRect(0, 0, self.image.width(), self.image.height()))
+    def _add_item(self, item: Annotation) -> None:
+        self._push_undo()
+        self._items.append(item)
+        self.changed.emit()
+
+    def _add_mosaic(self, rect: QRect) -> None:
+        # Mosaics are objects too: they re-pixelate the base wherever they are moved.
         if rect.width() < 2 or rect.height() < 2:
             return
-        block = max(2, min(80, self.settings.line_width * 3))
-        painter = QPainter(self.image)
-        for y in range(rect.top(), rect.bottom() + 1, block):
-            for x in range(rect.left(), rect.right() + 1, block):
-                sample = QColor(self.image.pixel(x, y))
-                painter.fillRect(QRect(x, y, block, block).intersected(rect), sample)
+        self._add_item(MosaicAnnotation(QRectF(rect), self.settings.line_width * 3))
 
-    def _push_undo(self) -> None:
-        self._undo.append(self.image.copy())
-        if len(self._undo) > 50:
+    def _push_undo(self, base_changed: bool = False) -> None:
+        self._style_key = None
+        base = self._base.copy() if base_changed else None
+        self._undo.append((base, [item.clone() for item in self._items]))
+        if len(self._undo) > MAX_UNDO:
             self._undo.pop(0)
+
+    def _begin_base_edit(self) -> None:
+        """Snapshot, then merge annotations into the pixels before a geometry edit."""
+        self._push_undo(base_changed=True)
+        if self._items:
+            self._base = self.export_image()
+        self._items = []
+        self._selected = None
+        self._drag = None
 
     def _image_geometry_changed(self) -> None:
         self._start = None
-        self._last = None
         self._preview = None
-        self._crop_rect = QRect(0, 0, self.image.width(), self.image.height())
+        self._pen_points = []
+        self._crop_rect = QRect(0, 0, self._base.width(), self._base.height())
         self._crop_handle = None
         self._crop_start_rect = None
         self._sync_size()
         self.changed.emit()
         self.update()
 
-    def _pen(self) -> QPen:
-        pen = QPen(self.settings.color, self.settings.line_width)
-        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-        return pen
-
-    def _draw_line(self, painter: QPainter, start: QPoint, end: QPoint, scaled: bool) -> None:
-        painter.drawLine(start, end)
-        self._draw_line_end(painter, start, end, self.settings.line_start_style, scaled)
-        self._draw_line_end(painter, end, start, self.settings.line_end_style, scaled)
-
-    def _draw_line_end(
-        self,
-        painter: QPainter,
-        tip: QPoint,
-        opposite: QPoint,
-        style: LineEndStyle,
-        scaled: bool,
-    ) -> None:
-        if style is LineEndStyle.NONE:
-            return
-
-        scale = self.zoom if scaled else 1.0
-        if style is LineEndStyle.CIRCLE:
-            radius = max(4.0, self.settings.line_width * 1.75) * scale
-            painter.save()
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(self.settings.color)
-            painter.drawEllipse(QPointF(tip), radius, radius)
-            painter.restore()
-            return
-
-        dx = tip.x() - opposite.x()
-        dy = tip.y() - opposite.y()
-        length = math.hypot(dx, dy)
-        if length < 2:
-            return
-        angle = math.atan2(dy, dx)
-        head_len = max(10, self.settings.line_width * 5) * scale
-        head_angle = math.radians(28)
-        for sign in (-1, 1):
-            point = QPointF(
-                tip.x() - head_len * math.cos(angle + sign * head_angle),
-                tip.y() - head_len * math.sin(angle + sign * head_angle),
-            )
-            painter.drawLine(tip, point.toPoint())
+    # ------------------------------------------------------------------ overlays
 
     def _draw_selection_rect(self, painter: QPainter, rect: QRect) -> None:
         painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -461,18 +699,18 @@ class ImageCanvas(QWidget):
             rect.setLeft(image_point.x())
         if "e" in self._crop_handle:
             rect.setRight(image_point.x())
-        rect = rect.normalized().intersected(QRect(0, 0, self.image.width(), self.image.height()))
+        rect = rect.normalized().intersected(QRect(0, 0, self._base.width(), self._base.height()))
         if rect.width() >= 8 and rect.height() >= 8:
             self._crop_rect = rect
 
     def _apply_crop(self) -> None:
-        rect = self._crop_rect.intersected(QRect(0, 0, self.image.width(), self.image.height()))
+        rect = self._crop_rect.intersected(QRect(0, 0, self._base.width(), self._base.height()))
         if rect.width() < 8 or rect.height() < 8:
-            self._crop_rect = QRect(0, 0, self.image.width(), self.image.height())
+            self._crop_rect = QRect(0, 0, self._base.width(), self._base.height())
             return
-        self._push_undo()
-        self.image = self.image.copy(rect)
-        self._crop_rect = QRect(0, 0, self.image.width(), self.image.height())
+        self._begin_base_edit()
+        self._base = self._base.copy(rect)
+        self._crop_rect = QRect(0, 0, self._base.width(), self._base.height())
         self._sync_size()
         self.changed.emit()
 
@@ -485,10 +723,12 @@ class ImageCanvas(QWidget):
             return Qt.CursorShape.SizeVerCursor
         return Qt.CursorShape.SizeHorCursor
 
+    # ----------------------------------------------------------------- geometry
+
     def _sync_size(self) -> None:
         self.setFixedSize(
-            int(self.image.width() * self.zoom) + CANVAS_PADDING * 2,
-            int(self.image.height() * self.zoom) + CANVAS_PADDING * 2,
+            int(self._base.width() * self.zoom) + CANVAS_PADDING * 2,
+            int(self._base.height() * self.zoom) + CANVAS_PADDING * 2,
         )
 
     def _to_image(self, point: QPoint) -> QPoint:
@@ -497,23 +737,40 @@ class ImageCanvas(QWidget):
             int((point.y() - CANVAS_PADDING) / self.zoom),
         )
 
+    def _to_image_f(self, point: QPointF) -> QPointF:
+        return QPointF(
+            (point.x() - CANVAS_PADDING) / self.zoom,
+            (point.y() - CANVAS_PADDING) / self.zoom,
+        )
+
     def _to_widget(self, point: QPoint) -> QPoint:
         return QPoint(
             int(point.x() * self.zoom) + CANVAS_PADDING,
             int(point.y() * self.zoom) + CANVAS_PADDING,
         )
 
+    def _to_widget_f(self, point: QPointF) -> QPointF:
+        return QPointF(point.x() * self.zoom + CANVAS_PADDING, point.y() * self.zoom + CANVAS_PADDING)
+
     def _contains(self, point: QPoint) -> bool:
-        return 0 <= point.x() < self.image.width() and 0 <= point.y() < self.image.height()
+        return 0 <= point.x() < self._base.width() and 0 <= point.y() < self._base.height()
 
     def _clamp(self, point: QPoint) -> QPoint:
         return QPoint(
-            max(0, min(self.image.width() - 1, point.x())),
-            max(0, min(self.image.height() - 1, point.y())),
+            max(0, min(self._base.width() - 1, point.x())),
+            max(0, min(self._base.height() - 1, point.y())),
+        )
+
+    def _clamp_f(self, point: QPointF) -> QPointF:
+        return QPointF(
+            max(0.0, min(self._base.width() - 1.0, point.x())),
+            max(0.0, min(self._base.height() - 1.0, point.y())),
         )
 
     def _update_cursor(self) -> None:
-        if self.tool in {Tool.RECTANGLE, Tool.MEASURE, Tool.MOSAIC}:
+        if self.tool is Tool.SELECT:
+            self.setCursor(Qt.CursorShape.ArrowCursor)
+        elif self.tool in {Tool.RECTANGLE, Tool.MEASURE, Tool.MOSAIC}:
             self.setCursor(Qt.CursorShape.CrossCursor)
         elif self.tool == Tool.TEXT:
             self.setCursor(Qt.CursorShape.IBeamCursor)

@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from enum import Enum
 import math
 
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QGuiApplication
 
 
 class CaptureMode(str, Enum):
@@ -15,6 +15,7 @@ class CaptureMode(str, Enum):
 
 
 class Tool(str, Enum):
+    SELECT = "select"
     PEN = "pen"
     LINE = "line"
     RECTANGLE = "rectangle"
@@ -63,4 +64,9 @@ class DrawingSettings:
 
     @classmethod
     def default(cls) -> "DrawingSettings":
-        return cls(color=QColor("#e03131"))
+        # Default to the UI font: it is already loaded and covers CJK. A Latin-only
+        # default makes Qt search every system font the first time Chinese is typed,
+        # which freezes the window for about two seconds.
+        app = QGuiApplication.instance()
+        family = app.font().family() if app is not None else cls.font_family
+        return cls(color=QColor("#e03131"), font_family=family)

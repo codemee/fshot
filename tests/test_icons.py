@@ -113,7 +113,7 @@ def test_globe_curves_have_even_coverage_on_both_sides(qt_app):
 
 def test_tool_artwork_uses_16_px_with_larger_dense_icons(qt_app):
     icons = [(name, None) for name in (
-        "pen", "line", "rectangle", "measure", "text", "mosaic", "style",
+        "select", "pen", "line", "rectangle", "measure", "text", "mosaic", "style",
         "undo", "rotate_clockwise", "flip_horizontal", "flip_vertical", "resize_down",
         "copy", "save", "save_as", "zoom_in", "zoom_out", "cursor", "keyboard",
     )]

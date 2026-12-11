@@ -246,6 +246,16 @@ def _stylesheet(mode: ThemeMode) -> str:
                 selection-color: $on_accent;
             }
             QLineEdit:focus { border-color: $accent; }
+            QDialog#messageDialog QPlainTextEdit {
+                background: $base;
+                color: $text;
+                border: 1px solid $border;
+                border-radius: 3px;
+                padding: 3px 7px;
+                selection-background-color: $accent;
+                selection-color: $on_accent;
+            }
+            QDialog#messageDialog QPlainTextEdit:focus { border-color: $accent; }
             QSpinBox QLineEdit { background: transparent; border: 0; padding: 0; }
             QDialog#messageDialog { background: $window; }
             QLabel#messageHeading { color: $text; font-size: 16px; font-weight: 600; }
@@ -337,6 +347,17 @@ def _stylesheet(mode: ThemeMode) -> str:
         }
         QSpinBox:hover, QSpinBox:focus { border-color: #339af0; }
         QSpinBox QLineEdit { background: transparent; border: 0; padding: 0; }
+        QDialog#messageDialog QLineEdit, QDialog#messageDialog QPlainTextEdit {
+            background: #ffffff;
+            color: #343a40;
+            border: 1px solid #adb5bd;
+            border-radius: 3px;
+            padding: 3px 7px;
+            selection-background-color: #1971c2;
+            selection-color: #ffffff;
+        }
+        QDialog#messageDialog QLineEdit:hover, QDialog#messageDialog QLineEdit:focus,
+        QDialog#messageDialog QPlainTextEdit:hover, QDialog#messageDialog QPlainTextEdit:focus { border-color: #339af0; }
         QComboBox {
             background: #ffffff;
             color: #343a40;

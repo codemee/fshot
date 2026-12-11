@@ -1,13 +1,15 @@
 """Application-rendered message dialogs with shared light/dark styling."""
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, Qt
-from PySide6.QtGui import QColor, QFont, QPainter, QPalette, QPen, QPixmap
+from PySide6.QtCore import QEvent, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetrics, QPainter, QPalette, QPen, QPixmap
 from PySide6.QtWidgets import (
-    QDialog, QFrame, QHBoxLayout, QLabel, QMessageBox, QPushButton, QSizePolicy, QTextEdit, QVBoxLayout, QWidget,
+    QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QPushButton,
+    QSizePolicy, QTextEdit, QVBoxLayout, QWidget,
 )
 
 from fshot.i18n import LanguageManager
+from fshot.widgets import ArrowSpinBox
 
 
 class MessageDialog(QDialog):
@@ -212,3 +214,120 @@ class MessageDialog(QDialog):
     @classmethod
     def information(cls, parent, title, text):
         return cls._message(parent, title, text, cls.Icon.Information, cls.StandardButton.Ok, cls.StandardButton.Ok)
+
+
+class _TextInput(QPlainTextEdit):
+    """Multi-line input where Enter adds a line and Ctrl+Enter submits."""
+
+    submitted = Signal()
+
+    def keyPressEvent(self, event) -> None:
+        if (
+            event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+            and event.modifiers() & Qt.KeyboardModifier.ControlModifier
+        ):
+            event.accept()
+            self.submitted.emit()
+            return
+        super().keyPressEvent(event)
+
+
+class TextDialog(QDialog):
+    """Prompt for a text annotation: multi-line text, its font and its size.
+
+    The window can be resized, and remembers its size for the next time.
+    """
+
+    PREVIEW_MAX_POINTS = 32
+    _remembered_size: QSize | None = None
+
+    def __init__(self, parent: QWidget | None, text: str, font_family: str, font_size: int, color: QColor) -> None:
+        super().__init__(parent)
+        # Reuse the message dialogs' flat styling (accent primary button, quiet secondary one).
+        self.setObjectName("messageDialog")
+        language = getattr(parent.window() if parent is not None else None, "language_manager", None) or LanguageManager()
+        self.setWindowTitle(language.text("text"))
+        self.setWindowFlag(Qt.WindowType.WindowContextHelpButtonHint, False)
+        self.setSizeGripEnabled(True)
+        self.setMinimumWidth(300)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 16, 16, 14)
+        layout.setSpacing(8)
+
+        self.edit = _TextInput()
+        self.edit.setPlainText(text)
+        self.edit.setPlaceholderText(language.text("text"))
+        self.edit.setTabChangesFocus(True)
+        # Preview in the color the text will actually get.
+        self.edit.setStyleSheet(f"QPlainTextEdit {{ color: {QColor(color).name()}; }}")
+        layout.addWidget(self.edit, 1)
+
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        self.font_box = QComboBox()
+        self.font_box.setToolTip(language.text("font"))
+        self.font_box.setMaxVisibleItems(14)
+        self.font_box.addItems(QFontDatabase.families())
+        index = self.font_box.findText(font_family)
+        if index >= 0:
+            self.font_box.setCurrentIndex(index)
+        elif font_family:
+            self.font_box.insertItem(0, font_family)
+            self.font_box.setCurrentIndex(0)
+        self.size_spin = ArrowSpinBox()
+        self.size_spin.setToolTip(language.text("font_size"))
+        self.size_spin.setRange(6, 200)
+        self.size_spin.setValue(font_size)
+        self.size_spin.setFixedWidth(68)
+        for widget in (self.font_box, self.size_spin):
+            widget.setMinimumHeight(32)
+        row.addWidget(self.font_box, 1)
+        row.addWidget(self.size_spin)
+        layout.addLayout(row)
+
+        footer = QHBoxLayout()
+        footer.setContentsMargins(0, 6, 0, 0)
+        footer.setSpacing(8)
+        footer.addStretch()
+        cancel = QPushButton(language.text("cancel"))
+        cancel.setProperty("dialogRole", "secondary")
+        cancel.setAutoDefault(False)
+        cancel.clicked.connect(self.reject)
+        ok = QPushButton(language.text("ok"))
+        ok.setProperty("dialogRole", "primary")
+        ok.setToolTip("Ctrl+Enter")
+        ok.setDefault(True)
+        ok.clicked.connect(self.accept)
+        for button in (cancel, ok):
+            button.setMinimumSize(80, 32)
+            footer.addWidget(button)
+        layout.addLayout(footer)
+
+        # Enter starts a new line, so confirm with Ctrl+Enter.
+        self.edit.submitted.connect(self.accept)
+
+        self.font_box.currentTextChanged.connect(self._update_preview)
+        self.size_spin.valueChanged.connect(self._update_preview)
+        self._update_preview()
+        self.resize(TextDialog._remembered_size or QSize(360, 0).expandedTo(self.sizeHint()))
+        self.edit.setFocus()
+        self.edit.selectAll()
+
+    def done(self, result: int) -> None:
+        TextDialog._remembered_size = self.size()
+        super().done(result)
+
+    def _update_preview(self, *_args) -> None:
+        # Preview at the real size (capped); the field never gets smaller than one line.
+        font = QFont(self.font_box.currentText(), min(self.size_spin.value(), self.PREVIEW_MAX_POINTS))
+        self.edit.setFont(font)
+        self.edit.setMinimumHeight(max(32, QFontMetrics(font).lineSpacing() + 18))
+
+    def text(self) -> str:
+        return self.edit.toPlainText()
+
+    def font_family(self) -> str:
+        return self.font_box.currentText()
+
+    def font_size(self) -> int:
+        return self.size_spin.value()

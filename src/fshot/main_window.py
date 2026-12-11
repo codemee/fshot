@@ -61,6 +61,7 @@ from fshot import __version__
 from fshot.dialogs import MessageDialog
 from fshot.canvas import CANVAS_PADDING, ImageCanvas
 from fshot.document import ShotDocument, make_tab_title
+from fshot.widgets import ArrowSpinBox
 from fshot.icons import camera_icon, line_combination_icon, tool_icon
 from fshot.hotkeys import HOTKEY_ACTIONS, HotkeyAction, HotkeyCombination, default_hotkeys
 from fshot.i18n import LanguageManager, LanguageMode
@@ -374,35 +375,6 @@ def _align_scrollbars_to_image(area: QScrollArea) -> None:
     corner.setObjectName("imageScrollBarPadding")
     corner.setAutoFillBackground(True)
     area.setCornerWidget(corner)
-
-
-class ArrowSpinBox(QSpinBox):
-    BUTTON_WIDTH = 20
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
-        # QSpinBox's stylesheet already reserves the custom arrow column.
-        # Reserving it again in the line edit clips numeric text.
-        self.up_button = self._arrow_button(Qt.ArrowType.UpArrow, self.stepUp)
-        self.down_button = self._arrow_button(Qt.ArrowType.DownArrow, self.stepDown)
-
-    def resizeEvent(self, event) -> None:
-        super().resizeEvent(event)
-        half = self.height() // 2
-        left = self.width() - self.BUTTON_WIDTH
-        self.up_button.setGeometry(left, 0, self.BUTTON_WIDTH, half)
-        self.down_button.setGeometry(left, half, self.BUTTON_WIDTH, self.height() - half)
-
-    def _arrow_button(self, arrow: Qt.ArrowType, callback) -> QToolButton:
-        button = QToolButton(self)
-        button.setProperty("spinArrow", True)
-        button.setArrowType(arrow)
-        button.setAutoRepeat(True)
-        button.setAutoRepeatDelay(350)
-        button.setAutoRepeatInterval(80)
-        button.clicked.connect(callback)
-        return button
 
 
 class ReturnSubmitMenu(QMenu):
@@ -1076,6 +1048,7 @@ class EditorWindow(QMainWindow):
         self.tool_group = QActionGroup(self)
         self.tool_group.setExclusive(True)
 
+        self.select_action = self._tool_action("Select", "Alt+S", Tool.SELECT, "select")
         self.pen_action = self._tool_action("Pen", "Alt+P", Tool.PEN, "pen")
         self.line_action = self._tool_action("Line", "Alt+L", Tool.LINE, "line")
         self.rect_action = self._tool_action("Rectangle", "Alt+R", Tool.RECTANGLE, "rectangle")
@@ -1083,6 +1056,7 @@ class EditorWindow(QMainWindow):
         self.text_action = self._tool_action("Text", "Alt+T", Tool.TEXT, "text")
         self.mosaic_action = self._tool_action("Mosaic", "Alt+M", Tool.MOSAIC, "mosaic")
         for action in [
+            self.select_action,
             self.pen_action,
             self.line_action,
             self.rect_action,
@@ -1529,17 +1503,26 @@ class EditorWindow(QMainWindow):
         layout.setContentsMargins(12, 10, 12, 10)
         layout.setSpacing(8)
 
+        # While an annotation is selected, the panel shows and edits that object
+        # (as well as the defaults used for the next drawing).
+        canvas = self._current_canvas()
+        selected = canvas.selected_annotation if canvas is not None else None
+        shown_width = round(selected.style_width) if selected is not None and selected.supports_width else self.settings.line_width
+        shown_width = max(1, min(48, shown_width))
         width_row = QHBoxLayout()
         width_row.addWidget(QLabel(self._tr("width")))
         width_slider = QSlider(Qt.Orientation.Horizontal)
         width_slider.setRange(1, 48)
-        width_slider.setValue(self.settings.line_width)
+        width_slider.setValue(shown_width)
         width_spin = ArrowSpinBox()
         width_spin.setRange(1, 48)
-        width_spin.setValue(self.settings.line_width)
+        width_spin.setValue(shown_width)
         width_slider.valueChanged.connect(width_spin.setValue)
         width_spin.valueChanged.connect(width_slider.setValue)
         width_spin.valueChanged.connect(self._set_line_width)
+        if selected is not None and not selected.supports_width:
+            width_slider.setEnabled(False)
+            width_spin.setEnabled(False)
         width_row.addWidget(width_slider)
         width_row.addWidget(width_spin)
         layout.addLayout(width_row)
@@ -1844,13 +1827,20 @@ class EditorWindow(QMainWindow):
         index = modes.index(self.language_manager.mode)
         self.language_manager.set_mode(modes[(index + 1) % len(modes)])
 
+    def _apply_to_selection(self, **style) -> None:
+        canvas = self._current_canvas()
+        if canvas is not None:
+            canvas.apply_style(**style)
+
     def _set_line_width(self, width: int) -> None:
         self.settings.line_width = width
         self.style_action.setIcon(self._style_icon())
+        self._apply_to_selection(width=width)
 
     def _set_line_color(self, color: QColor) -> None:
         self.settings.color = color
         self.style_action.setIcon(self._style_icon())
+        self._apply_to_selection(color=color)
 
     def _choose_custom_line_color(self) -> None:
         color = QColorDialog.getColor(self.settings.color, self, self._tr("line_color_dialog"))
@@ -2225,6 +2215,7 @@ class EditorWindow(QMainWindow):
         doc = self._current_doc()
         canvas = self._current_canvas()
         for action in [
+            self.select_action,
             self.pen_action,
             self.line_action,
             self.rect_action,
@@ -2318,6 +2309,7 @@ class EditorWindow(QMainWindow):
     def _retranslate_ui(self) -> None:
         self._update_image_status()
         labels = (
+            (self.select_action, "select"),
             (self.pen_action, "pen"),
             (self.line_action, "line"),
             (self.rect_action, "rectangle"),
@@ -2401,6 +2393,7 @@ class EditorWindow(QMainWindow):
     def _refresh_toolbar_icons(self) -> None:
         dark = self._is_dark_theme()
         for action, name in (
+            (self.select_action, "select"),
             (self.pen_action, "pen"),
             (self.rect_action, "rectangle"),
             (self.measure_action, "measure"),

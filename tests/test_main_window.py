@@ -249,7 +249,7 @@ def test_toolbar_and_icon_have_exact_outer_gaps(qt_app):
     # A solid marker measures the icon canvas, regardless of artwork shape.
     marker = QPixmap(20, 20)
     marker.fill(QColor("#ff0000"))
-    window.pen_action.setIcon(QIcon(marker))
+    window.select_action.setIcon(QIcon(marker))
     try:
         for mode in (ThemeMode.LIGHT, ThemeMode.DARK):
             qt_app.setStyleSheet(_stylesheet(mode))
@@ -262,7 +262,7 @@ def test_toolbar_and_icon_have_exact_outer_gaps(qt_app):
                 top = button.mapTo(toolbar, QPoint(0, 0)).y()
                 assert top == 4
                 assert toolbar.height() - top - button.height() == 4
-            button = toolbar.widgetForAction(window.pen_action)
+            button = toolbar.widgetForAction(window.select_action)
             assert button.mapTo(toolbar, QPoint()).x() == (78 if window.mac_titlebar is not None else 12)
             image = button.grab().toImage()
             pixels = [(x, y) for y in range(image.height()) for x in range(image.width())
