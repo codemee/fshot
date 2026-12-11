@@ -1,3 +1,5 @@
+import re
+
 import pytest
 from PySide6.QtCore import QLocale, QSettings, Qt
 from PySide6.QtGui import QKeySequence
@@ -131,7 +133,12 @@ def test_update_messages_are_translated(tmp_path, monkeypatch):
 
 
 def _mnemonics(texts):
-    return [QKeySequence.mnemonic(text).toString() for text in texts]
+    # Parsed by hand: QKeySequence.mnemonic() always returns nothing on macOS.
+    keys = []
+    for text in texts:
+        match = re.search(r"(?<!&)&(\w)", text.replace("&&", "\0\0"))
+        keys.append(match.group(1).lower() if match else "")
+    return keys
 
 
 def test_strip_mnemonics_handles_both_marker_styles():
