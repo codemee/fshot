@@ -542,12 +542,7 @@ class ImageCanvas(QWidget):
             self._shift_preview(True)
         elif self.tool is Tool.SELECT and event.key() in {Qt.Key.Key_Delete, Qt.Key.Key_Backspace}:
             self.delete_selected()
-        elif (
-            self.tool is Tool.SELECT
-            and isinstance(self._selected, TextAnnotation)
-            and event.key() in {Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_F2}
-        ):
-            self._edit_text(self._selected)
+
         elif self.tool is Tool.SELECT and event.key() == Qt.Key.Key_Escape and self._selected is not None:
             self._selected = None
             self._drag = None

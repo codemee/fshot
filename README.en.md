@@ -94,6 +94,7 @@ The line tool also creates arrows and endpoint markers, with a solid circle at t
 The pixel measurement tool uses the same press-and-drag interaction as a rectangle and shows live horizontal and vertical deltas from the starting point. The reading remains after release until you measure again or switch tools. It is an editor-only overlay and never changes the image or adds an undo entry.
 The leading editor-tool group can also rotate the current image 90° clockwise or flip it horizontally or vertically. The downscale button opens a panel matching the line-style controls and accepts a 1–99% physical image size. These operations mark the document as modified and can be undone.
 
+- <kbd>Alt</kbd>+<kbd>E</kbd>: Select and edit annotations
 - <kbd>Alt</kbd>+<kbd>P</kbd>: Freehand pen
 - <kbd>Alt</kbd>+<kbd>L</kbd>: Line
 - <kbd>Alt</kbd>+<kbd>R</kbd>: Rectangle
@@ -133,6 +134,34 @@ When multiple images have unsaved changes, the discard button says “Don't save
 The left side of the status bar shows the active image dimensions in pixels (width × height). It updates when switching tabs or panes, cropping, rotating, downscaling, or undoing. Display zoom does not change these dimensions.
 
 Hold <kbd>Shift</kbd> while drawing a line to constrain it horizontally or vertically. The dropdown beside the rectangle tool selects a rectangle or ellipse; hold <kbd>Shift</kbd> to draw a square or circle. Pressing or releasing Shift during a drag updates the preview immediately.
+
+## Editing annotations
+
+Lines, rectangles/ellipses, freehand pen strokes, text, and mosaics are separate objects. They are not burned into the image when drawn; they are merged with the image only when you save or copy. Within the same tab you can keep editing after saving.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/dark/select.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/select.png"><img src="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/select.png" width="28" height="28" alt="Select"></picture> Switch to the **Select** tool (<kbd>Alt</kbd>+<kbd>E</kbd>) first, then:
+
+| To… | Do this |
+| --- | --- |
+| Select an annotation | Click it; click empty space or press <kbd>Esc</kbd> to deselect |
+| Move it | The pointer becomes an open hand over an annotation and a closed hand while you drag |
+| Change length or size | Drag a line endpoint, or a handle of a rectangle/ellipse or mosaic |
+| Change width or color | Open the Line width and color panel with the annotation selected; only that annotation changes. Mosaics have no color; their width sets the block size |
+| Edit text, font, or size | Double-click the text with the Select tool to reopen the text dialog (<kbd>Enter</kbd>/<kbd>F2</kbd> stay reserved for renaming tabs) |
+| Delete | Select it and press <kbd>Delete</kbd> or <kbd>Backspace</kbd> |
+| Undo | <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes moves, resizes, style changes, and deletions |
+
+Text dialog:
+
+- The input box accepts multiple lines and shows scrollbars when needed; <kbd>Ctrl</kbd>+<kbd>Enter</kbd> confirms.
+- Pick a font and size (6–200); the preview uses the current color and size. The default font follows the system UI font.
+- Drag a corner to resize the dialog; the size is remembered next time.
+
+Good to know:
+
+- Rotating, flipping, downscaling, and cropping first merge all annotations into the image. They can no longer be edited individually afterward, although Undo restores them.
+- Annotations live only in the open tab. A saved image file is the flattened result, so reopening it does not bring the annotations back as editable objects.
+- A moved mosaic re-samples the base image, so it hides whatever is under its new position.
 
 ## Split panes
 

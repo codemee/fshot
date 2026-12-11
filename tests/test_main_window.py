@@ -1,5 +1,5 @@
 from PySide6.QtCore import QPoint, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QIcon, QImage, QKeySequence, QPalette, QPixmap
+from PySide6.QtGui import QAction, QColor, QIcon, QImage, QKeySequence, QPalette, QPixmap
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QPushButton,
@@ -778,3 +778,25 @@ def test_rename_shortcut_matches_platform_file_manager(qt_app, monkeypatch):
     monkeypatch.setattr(main_window.sys, "platform", "win32")
     windows_window = main_window.EditorWindow()
     assert windows_window.rename_action.shortcut() == QKeySequence("F2")
+
+
+def test_no_two_toolbar_actions_share_a_shortcut(qt_app):
+    from collections import defaultdict
+
+    from fshot.main_window import EditorWindow
+
+    window = EditorWindow()
+    try:
+        owners = defaultdict(list)
+        for action in window.findChildren(QAction):
+            for sequence in action.shortcuts():
+                if not sequence.isEmpty():
+                    owners[sequence.toString()].append(action.text() or action.objectName() or repr(action))
+        # Ambiguous shortcuts fire neither action, so every sequence needs one owner.
+        shared = {key: names for key, names in owners.items() if len(names) > 1}
+        assert not shared, shared
+        assert window.select_action.shortcut() == QKeySequence("Alt+E")
+        assert window.resize_image_action.shortcut() == QKeySequence("Alt+S")
+    finally:
+        window.hide()
+        window.deleteLater()

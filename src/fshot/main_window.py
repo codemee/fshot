@@ -1048,7 +1048,7 @@ class EditorWindow(QMainWindow):
         self.tool_group = QActionGroup(self)
         self.tool_group.setExclusive(True)
 
-        self.select_action = self._tool_action("Select", "Alt+S", Tool.SELECT, "select")
+        self.select_action = self._tool_action("Select", "Alt+E", Tool.SELECT, "select")
         self.pen_action = self._tool_action("Pen", "Alt+P", Tool.PEN, "pen")
         self.line_action = self._tool_action("Line", "Alt+L", Tool.LINE, "line")
         self.rect_action = self._tool_action("Rectangle", "Alt+R", Tool.RECTANGLE, "rectangle")

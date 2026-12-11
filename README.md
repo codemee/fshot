@@ -68,18 +68,19 @@ macOS 的工具列整合於視窗標題列，保留原生紅黃綠按鈕；拖�
 
 | 圖示 | 功能 | 操作方式／快捷鍵 |
 | --- | --- | --- |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/dark/select.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/select.png"><img src="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/select.png" width="28" height="28" alt="選取"></picture> | 選取並編輯標註 | 點選已畫的線條、矩形、文字、畫筆與馬賽克，拖曳移動，拖曳控制點調整長度或大小，<kbd>Delete</kbd> 刪除；詳見[編輯已畫的標註](#編輯已畫的標註)。<kbd>Alt</kbd>+<kbd>E</kbd> |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/dark/pen.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/pen.png"><img src="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/pen.png" width="28" height="28" alt="自由畫筆"></picture> | 自由畫筆 | 在圖片上拖曳繪製自由線條。<kbd>Alt</kbd>+<kbd>P</kbd> |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/dark/line.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/line.png"><img src="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/line.png" width="28" height="28" alt="線條"></picture> | 線條／箭頭 | 拖曳繪製直線，預設以實心圓起始、箭頭結束。<kbd>Alt</kbd>+<kbd>L</kbd> |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/dark/line_dropdown.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/line_dropdown.png"><img src="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/line_dropdown.png" width="28" height="28" alt="線條樣式下拉"></picture> | 線條端點樣式 | 點擊線條按鈕右側的小箭頭，直接選取無、箭頭與實心圓的九種線條預覽；滑鼠停留時顯示起點／終點樣式提示。 |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/dark/rectangle.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/rectangle.png"><img src="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/rectangle.png" width="28" height="28" alt="矩形"></picture> | 矩形／橢圓形 | 由右側下拉選單選擇形狀，拖曳繪製；按住 Shift 畫正方形／正圓形。<kbd>Alt</kbd>+<kbd>R</kbd> |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/dark/measure.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/measure.png"><img src="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/measure.png" width="28" height="28" alt="丈量像素"></picture> | 丈量像素 | 拖曳顯示橫向、縱向像素差；放開保留讀值，重新丈量或切換工具時清除。讀值不寫入圖片。<kbd>Alt</kbd>+<kbd>D</kbd> |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/dark/text.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/text.png"><img src="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/text.png" width="28" height="28" alt="文字"></picture> | 文字 | 在圖片上加入文字。<kbd>Alt</kbd>+<kbd>T</kbd> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/dark/text.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/text.png"><img src="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/text.png" width="28" height="28" alt="文字"></picture> | 文字 | 點一下圖片，在對話框輸入文字（可多行）、選擇字型與大小後加入。<kbd>Alt</kbd>+<kbd>T</kbd> |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/dark/mosaic.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/mosaic.png"><img src="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/mosaic.png" width="28" height="28" alt="馬賽克"></picture> | 馬賽克 | 拖曳選取範圍，以馬賽克遮蔽內容。<kbd>Alt</kbd>+<kbd>M</kbd> |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/dark/rotate_clockwise.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/rotate_clockwise.png"><img src="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/rotate_clockwise.png" width="28" height="28" alt="順時針旋轉"></picture> | 順時針旋轉 | 將圖片順時針旋轉 90°。<kbd>Alt</kbd>+<kbd>C</kbd> |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/dark/flip_horizontal.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/flip_horizontal.png"><img src="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/flip_horizontal.png" width="28" height="28" alt="水平鏡射"></picture> | 水平鏡射 | 將圖片左右翻轉。<kbd>Alt</kbd>+<kbd>H</kbd> |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/dark/flip_vertical.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/flip_vertical.png"><img src="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/flip_vertical.png" width="28" height="28" alt="垂直鏡射"></picture> | 垂直鏡射 | 將圖片上下翻轉。<kbd>Alt</kbd>+<kbd>V</kbd> |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/dark/resize_down.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/resize_down.png"><img src="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/resize_down.png" width="28" height="28" alt="縮小圖片"></picture> | 縮小圖片 | 開啟面板輸入 1–99%，實際縮小圖片像素尺寸，可復原。<kbd>Alt</kbd>+<kbd>S</kbd> |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/dark/style.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/style.png"><img src="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/style.png" width="28" height="28" alt="線寬與顏色"></picture> | 線寬與顏色 | 開啟面板調整繪圖線寬及顏色，亦可選擇自訂顏色。 |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/dark/style.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/style.png"><img src="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/style.png" width="28" height="28" alt="線寬與顏色"></picture> | 線寬與顏色 | 開啟面板調整繪圖線寬及顏色，亦可選擇自訂顏色；選取標註時，變更會直接套用到該標註。 |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/dark/zoom_in.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/zoom_in.png"><img src="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/zoom_in.png" width="28" height="28" alt="放大顯示"></picture> | 放大顯示 | 放大編輯器中的圖片顯示，不改變圖片像素尺寸。<kbd>Ctrl</kbd>+<kbd>+</kbd>／<kbd>Ctrl</kbd>+<kbd>=</kbd> |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/dark/zoom_out.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/zoom_out.png"><img src="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/zoom_out.png" width="28" height="28" alt="縮小顯示"></picture> | 縮小顯示 | 縮小編輯器中的圖片顯示，不改變圖片像素尺寸。<kbd>Ctrl</kbd>+<kbd>-</kbd> |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/dark/zoom_fit.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/zoom_fit.png"><img src="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/zoom_fit.png" width="28" height="28" alt="符合視窗"></picture> | 符合視窗 | 依目前可用空間調整顯示比例，完整顯示圖片，不改變圖片像素尺寸。<kbd>Ctrl</kbd>+<kbd>0</kbd> |
@@ -119,6 +120,7 @@ macOS 使用相同的 <kbd>Ctrl</kbd>+<kbd>Shift</kbd> 字母組合。獨立 App
 
 編輯工具快捷鍵：
 
+- <kbd>Alt</kbd>+<kbd>E</kbd>: 選取並編輯標註
 - <kbd>Alt</kbd>+<kbd>P</kbd>: 自由畫筆
 - <kbd>Alt</kbd>+<kbd>L</kbd>: 線條
 - <kbd>Alt</kbd>+<kbd>R</kbd>: 矩形／橢圓形
@@ -156,6 +158,34 @@ macOS 的關閉與數字選頁使用 <kbd>⌘</kbd> 組合鍵，上一頁／下�
 視窗底部狀態列左側會顯示作用中標籤圖片的實際像素尺寸（寬 × 高），切換窗格或標籤、裁切、旋轉、縮小及復原時會同步更新；顯示縮放不影響此尺寸。
 
 畫線時按住 <kbd>Shift</kbd>，會依拖曳方向固定為水平或垂直。矩形工具右側下拉選單可切換矩形與橢圓形；按住 <kbd>Shift</kbd> 時分別繪製正方形與正圓形。拖曳途中按下或放開 Shift，預覽會即時更新。
+
+## 編輯已畫的標註
+
+線條、矩形／橢圓形、自由畫筆、文字與馬賽克畫下後都是獨立的物件，不會立刻燒進圖片；存檔、複製時才與圖片合成。在同一個頁籤中，存檔後仍可繼續修改。
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/dark/select.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/select.png"><img src="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/select.png" width="28" height="28" alt="選取"></picture> 先切換到「選取」工具（<kbd>Alt</kbd>+<kbd>E</kbd>），再操作：
+
+| 想做的事 | 操作 |
+| --- | --- |
+| 選取標註 | 點一下標註；點空白處或按 <kbd>Esc</kbd> 取消選取 |
+| 移動 | 滑鼠移到標註上會變成張開的手，按住拖曳時變成握住的手 |
+| 調整長度或大小 | 拖曳線條端點，或矩形／橢圓形、馬賽克的控制點 |
+| 改線寬、顏色 | 選取後開啟「線寬與顏色」面板調整，只影響被選取的標註；馬賽克沒有顏色，線寬控制的是色塊大小 |
+| 改文字內容、字型、大小 | 用選取工具雙擊文字，在文字對話框修改（<kbd>Enter</kbd>／<kbd>F2</kbd> 保留給頁籤重新命名） |
+| 刪除 | 選取後按 <kbd>Delete</kbd> 或 <kbd>Backspace</kbd> |
+| 復原 | <kbd>Ctrl</kbd>+<kbd>Z</kbd>，移動、調整、改樣式、刪除都可以復原 |
+
+文字對話框：
+
+- 輸入框可多行，內容太長時出現捲軸；<kbd>Ctrl</kbd>+<kbd>Enter</kbd> 直接確定。
+- 可選字型與大小（6–200），預覽以目前顏色和大小顯示。字型預設跟隨系統介面字型。
+- 對話框可拖曳邊角調整大小，下次開啟會記住。
+
+注意事項：
+
+- 旋轉、鏡射、縮小圖片與裁切會先把所有標註合併進圖片，之後無法再個別編輯，但仍可用復原還原。
+- 標註只在編輯中的頁籤內保留。存檔後的圖片檔是合成後的平面影像，重新開啟時標註不會再成為可編輯的物件。
+- 馬賽克移動後會重新對底圖取樣，所以移到哪裡就遮住哪裡。
 
 ## 分割窗格
 

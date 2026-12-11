@@ -60,6 +60,7 @@ uv run python scripts/benchmark_windows_preview.py
 
 - [架構](architecture.md)：專案結構、主要模組與資料流。
 - [跨平台說明](cross-platform.md)：平台差異、權限與手動驗收。
+- [已知的 Qt 陷阱](qt-pitfalls.md)：macOS 游標崩潰、中文字型卡頓、隱藏字型的根因與對策。
 - [桌面應用程式打包](packaging.md)：本機打包與 GitHub Release 流程。
 - [PRD](../PRD.md)：原始產品需求。
 - [uv-tool-updater 規格草案](uv-tool-updater-spec.md)：更新套件設計與整合狀態。

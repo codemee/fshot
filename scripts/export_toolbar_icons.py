@@ -25,7 +25,7 @@ from fshot.theme import DARK_COLORS
 def _export_theme(app: QApplication, destination: Path, *, dark: bool) -> int:
     destination.mkdir(parents=True, exist_ok=True)
     icons = {name: tool_icon(name, dark=dark) for name in (
-        "pen", "rectangle", "measure", "text", "mosaic", "rotate_clockwise",
+        "select", "pen", "rectangle", "measure", "text", "mosaic", "rotate_clockwise",
         "flip_horizontal", "flip_vertical", "resize_down", "undo", "copy",
         "save", "save_as", "zoom_in", "zoom_out", "zoom_fit", "keyboard",
     )}

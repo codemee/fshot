@@ -459,13 +459,13 @@ def test_text_tool_cancelled_dialog_adds_nothing(qt_app, monkeypatch):
     assert canvas.annotations == [] and not canvas.can_undo
 
 
-def test_double_click_and_enter_edit_selected_text_font(qt_app, monkeypatch):
+def test_double_click_edits_selected_text_font(qt_app, monkeypatch):
     canvas = _white_canvas(200, 100)
     canvas._items.append(TextAnnotation(QPointF(10, 50), "Hi", QColor("#e03131"), "Arial", 20))
     canvas.set_tool(Tool.SELECT)
     center = canvas.annotations[0].bounds().center()
     pos = _at(round(center.x()), round(center.y()))
-    answers = iter([("Hi there", "Times New Roman", 40), ("Hi there", "Times New Roman", 40)])
+    answers = iter([("Hi there", "Times New Roman", 40), ("Hi there", "Times New Roman", 40)])  # 2nd: unchanged
     monkeypatch.setattr(canvas, "_ask_text", lambda *_: next(answers))
 
     QTest.mouseDClick(canvas, Qt.MouseButton.LeftButton, pos=pos)
@@ -473,7 +473,7 @@ def test_double_click_and_enter_edit_selected_text_font(qt_app, monkeypatch):
     assert (text.text, text.font_family, text.font_size) == ("Hi there", "Times New Roman", 40)
     steps = len(canvas._undo)
 
-    QTest.keyClick(canvas, Qt.Key.Key_Return)  # unchanged answer: no new undo step
+    QTest.mouseDClick(canvas, Qt.MouseButton.LeftButton, pos=pos)  # unchanged answer: no new undo step
     assert len(canvas._undo) == steps
     canvas.undo()
     assert (canvas.annotations[0].text, canvas.annotations[0].font_family) == ("Hi", "Arial")

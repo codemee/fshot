@@ -60,6 +60,7 @@ Compare the local DXGI and MSS preview paths. Speed depends on the system and di
 
 - [Architecture](architecture.en.md): modules and data flow.
 - [Cross-Platform Notes](cross-platform.en.md): platform differences, permissions, and manual acceptance.
+- [Known Qt pitfalls](qt-pitfalls.en.md): causes and countermeasures for the macOS cursor crash, CJK font stall, and hidden fonts.
 - [Desktop Packaging](packaging.en.md): local builds and GitHub Release workflows.
 - [PRD](../PRD.en.md): original product requirements.
 - [uv-tool-updater design draft](uv-tool-updater-spec.md) (Traditional Chinese): updater design and integration status.

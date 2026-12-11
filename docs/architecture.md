@@ -105,13 +105,21 @@
   - Windows 將 dirty 狀態方塊放在頁籤標題左側、關閉按鈕放在右側；其他平台依 Qt 原生關閉按鈕位置安排。
 
 - `dialogs.py`
+  - `TextDialog` 是文字標註的輸入對話框：多行輸入（`Ctrl+Enter` 確定）、字型與大小（6–200）、以目前顏色和大小預覽；可調整尺寸，類別屬性 `_remembered_size` 保存上次大小。樣式放在 `theme.py` 的 `QDialog#messageDialog` 規則，與 `MessageDialog` 共用外觀。
   - 顯示前依完成樣式套用後的版面與文字換行需求計算高度，固定交談窗高度並限制標題垂直延展，避免快捷鍵衝突等提示沿用過大的初始尺寸；確認、警告、儲存與更新提示共用此尺寸處理。
   - 以共用 `MessageDialog(QDialog)` 呈現確認、警告、錯誤與更新提示，提供標題、說明、小型提示圖示與明確操作按鈕；使用純文字顯示檔名及錯誤內容。
   - 淺色採白底、藍色主按鈕；深色採紫底、螢光綠主按鈕。兩者共用 24px 留白及版面，具焦點與滑鼠狀態；未儲存確認的 Enter／Esc／關閉皆預設取消。訊息可選取及複製，較長內容在最高 240px 的文字區內捲動。
 
+- `annotations.py`
+  - 標註物件：`LineAnnotation`、`RectAnnotation`（矩形與橢圓）、`PenAnnotation`（折線）、`TextAnnotation`（多行）、`MosaicAnnotation`。共同基底 `Annotation` 定義繪製、命中、控制點與樣式介面，詳見[編輯模型](#editing-model)。
+
+- `widgets.py`
+  - 共用控制項，目前只有 `ArrowSpinBox`（自原本在 `main_window.py` 的實作抽出，供樣式面板與文字對話框共用）。
+
 - `canvas.py`
   - 編輯區與影像操作。
-  - 支援自由畫筆、具可組合端點樣式的線條、矩形、非破壞性像素丈量、文字、馬賽克、裁切控制方塊、圖片旋轉／鏡射／重採樣、顯示縮放與 undo。
+  - 支援選取工具（點選、移動、拖曳控制點、`Delete` 刪除、雙擊編輯文字）、自由畫筆、具可組合端點樣式的線條、矩形、非破壞性像素丈量、文字、馬賽克、裁切控制方塊、圖片旋轉／鏡射／重採樣、顯示縮放與 undo。
+  - 選取工具的游標：滑鼠在標註上為 `OpenHandCursor`、拖曳時為 `ClosedHandCursor`；不可使用 `SizeAllCursor`、`WaitCursor`（macOS 會崩潰，見[已知的 Qt 陷阱](qt-pitfalls.md)），測試會檢查原始碼。
   - 像素丈量使用圖片座標計算起點至游標的水平／垂直差值，縮放不影響讀值；丈量框與讀值只在 Canvas overlay 繪製，不會進入輸出影像或 undo stack。
   - 順時針旋轉 90°、水平／垂直鏡射與依 1–99% 比例縮小會直接更新 `QImage`、重設裁切／丈量暫態、同步 Canvas 尺寸並進入 undo stack；比例縮小使用平滑重採樣，其展開面板沿用線條粗細控制的 `ArrowSpinBox`。
   - Canvas 會在圖片外圍預留 padding，讓裁切控制方塊不覆蓋圖片內容。
@@ -169,7 +177,22 @@
 
 ## Editing Model
 
-目前編輯是直接修改 `QImage`，每次操作前把當前影像複製進 undo stack。這讓實作簡單，但不是向量化/物件化模型；未來若要支援重新選取已畫物件、調整文字內容或匯出可編輯圖層，需要重構 canvas model。
+編輯採「底圖 + 標註物件」模型：
+
+| 層 | 內容 | 修改方式 |
+| --- | --- | --- |
+| 底圖 `_base`（`QImage`） | 擷取或開啟的原始像素 | 只有旋轉、鏡射、縮小、裁切會改動 |
+| 標註 `_items`（`annotations.py`） | 線條、矩形／橢圓、畫筆、文字、馬賽克 | 新增、移動、調整、改樣式、刪除，皆不碰底圖 |
+
+- 標註座標使用圖片座標。繪製時套用 `translate(PADDING)` 與 `scale(zoom)`；`export_image()` 複製底圖後以單位矩陣重畫所有標註，因此存檔、複製與畫面看到的結果一致。
+- 每種標註實作同一組介面：`paint`、`bounds`、`hit_test`、`move_by`、`clone`、`handles`、`set_handle`、`set_style`、`finish_edit`，以及 `supports_color`／`supports_width`／`supports_font` 旗標，讓樣式面板知道哪些控制項可用。
+- 命中判定以 `QPainterPathStroker` 展開線條，容許誤差 `HIT_TOLERANCE`（6 像素，換算為圖片座標）。
+- `MosaicAnnotation` 繼承 `RectAnnotation`，繪製時對底圖縮小再放大取樣，並以含 `base.cacheKey()` 的鍵快取；因此移動或調整後會重新取樣，底圖被旋轉等操作改變時也會失效。
+- Undo 項目是 `(底圖或 None, [標註複本])`：只有底圖被改動時才保存底圖快照，其餘只複製標註清單，上限 `MAX_UNDO = 50`。連續的樣式變更以 `_style_key` 合併成單一步驟。
+- 旋轉、鏡射、縮小與裁切透過 `_begin_base_edit()`，先把標註合併進底圖再操作（可復原）。標註在這些操作後不再可個別編輯；要保留可編輯性需改為轉換標註座標，尚未實作。
+- 標註只存在於開啟中的 Canvas。存檔輸出平面影像，重新開啟檔案不會還原標註；存檔後同一頁籤仍可繼續編輯標註。
+
+文字標註由 `dialogs.py` 的 `TextDialog` 輸入。字型下拉清單隱藏名稱以 `.` 開頭的系統字型，若目前字型就是其中之一，改以「系統字型」項目表示並保留真實名稱。預設字型取自 `QGuiApplication.font().family()`，原因見[已知的 Qt 陷阱](qt-pitfalls.md)。
 
 拖放開啟的圖片會保留來源路徑，初始狀態為已儲存；首次編輯後才標為 dirty，`Save` 直接寫回來源。剪貼簿貼上的圖片沒有來源路徑，標題使用 `YY-MM-DD-HHMMSS`，首次儲存會進入另存新檔流程。每次成功存檔後，檔案所在資料夾會透過 `QSettings` 保留；其他尚無自身路徑的頁籤會以該資料夾作為存檔交談窗的預設位置，並沿用自己的頁籤標題作為預設檔名。
 
@@ -179,6 +202,7 @@
 
 目前測試以輕量單元測試和 Qt offscreen smoke 為主：
 
+- `tests/test_canvas.py`、`tests/test_shape_constraints.py`: 標註物件的匯出、選取、移動、調整、樣式、馬賽克、文字對話框與復原，以及禁用游標的原始碼檢查。
 - `tests/test_document.py`: tab title、dirty/save 狀態、文件 reindex。
 - `tests/test_icons.py`: 工作列與系統匣圖示在原生槽位尺寸中的不透明圖案占比，以及工具圖示的視覺置中。
 - `tests/test_main_window.py`: 工具列按鈕尺寸、標籤溢出箭頭的位置與捲動邊界、清單選頁、視窗縮放及圖片捲軸排除 Canvas padding 的幾何與補白元件。
