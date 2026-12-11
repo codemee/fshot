@@ -272,22 +272,190 @@ def test_drawing_tools_do_not_grab_existing_annotations(qt_app):
     assert (first.start.x(), first.end.x()) == (20, 120)
 
 
-def test_geometry_edit_merges_annotations_into_pixels_and_is_undoable(qt_app):
+def _scene(width=80, height=60):
+    """A canvas holding one of every annotation type, placed asymmetrically."""
+    canvas = _white_canvas(width, height)
+    red = QColor("#e03131")
+    canvas._items.extend([
+        LineAnnotation(QPointF(5, 8), QPointF(50, 20), red, 3, LineEndStyle.CIRCLE, LineEndStyle.ARROW),
+        RectAnnotation(QRectF(10, 25, 30, 20), red, 2, ShapeStyle.RECTANGLE),
+        RectAnnotation(QRectF(45, 30, 25, 15), red, 2, ShapeStyle.ELLIPSE),
+        PenAnnotation([QPointF(55, 5), QPointF(62, 12), QPointF(70, 6), QPointF(75, 14)], red, 2),
+    ])
+    return canvas
+
+
+def _max_difference(first: QImage, second: QImage) -> int:
+    assert first.size() == second.size()
+    worst = 0
+    for y in range(first.height()):
+        for x in range(first.width()):
+            a, b = QColor(first.pixel(x, y)), QColor(second.pixel(x, y))
+            worst = max(worst, abs(a.red() - b.red()), abs(a.green() - b.green()), abs(a.blue() - b.blue()))
+    return worst
+
+
+def test_rotate_flip_and_crop_keep_annotations_editable_and_match_the_pixels(qt_app):
+    from PySide6.QtCore import QRect, Qt as QtCore_Qt
+    from PySide6.QtGui import QTransform
+
+    operations = {
+        "rotate": (lambda c: c.rotate_clockwise(), lambda image: image.transformed(QTransform().rotate(90))),
+        "flip_h": (lambda c: c.flip_horizontal(), lambda image: image.flipped(QtCore_Qt.Orientation.Horizontal)),
+        "flip_v": (lambda c: c.flip_vertical(), lambda image: image.flipped(QtCore_Qt.Orientation.Vertical)),
+    }
+    for name, (operate, expected_pixels) in operations.items():
+        canvas = _scene()
+        before = canvas.export_image()
+        operate(canvas)
+
+        assert len(canvas.annotations) == 4, name  # still objects, not merged into pixels
+        assert canvas.image.pixelColor(1, 1) == QColor("white"), name  # base stays clean
+        # Painting the moved objects equals transforming the picture they were painted on.
+        # Diagonal edges are antialiased independently in each orientation, so allow
+        # a partial-coverage difference; a wrong coordinate would differ by far more.
+        assert _max_difference(canvas.export_image(), expected_pixels(before)) <= 64, name
+
+    canvas = _scene()
+    before = canvas.export_image()
+    canvas._crop_rect = QRect(12, 6, 50, 40)
+    canvas._apply_crop()
+    assert len(canvas.annotations) == 4
+    assert _max_difference(canvas.export_image(), before.copy(QRect(12, 6, 50, 40))) == 0
+
+
+def test_rotating_four_times_or_flipping_twice_restores_every_annotation(qt_app):
+    canvas = _scene()
+    canvas._items.append(TextAnnotation(QPointF(10, 55), "Hi", QColor("black"), "Arial", 12))
+    canvas._items.append(MosaicAnnotation(QRectF(30, 5, 12, 10), 4))
+    original = [item.clone() for item in canvas.annotations]
+
+    for _ in range(4):
+        canvas.rotate_clockwise()
+    canvas.flip_horizontal()
+    canvas.flip_horizontal()
+    canvas.flip_vertical()
+    canvas.flip_vertical()
+
+    for now, then in zip(canvas.annotations, original):
+        assert abs(now.bounds().x() - then.bounds().x()) < 1e-6
+        assert abs(now.bounds().y() - then.bounds().y()) < 1e-6
+        assert abs(now.bounds().width() - then.bounds().width()) < 1e-6
+    assert (canvas.image.width(), canvas.image.height()) == (80, 60)
+
+
+def test_rotation_moves_the_line_and_one_undo_restores_image_and_objects(qt_app):
     canvas = _white_canvas(40, 30)
     canvas.set_tool(Tool.LINE)
     _drag(canvas, (2, 5), (30, 5))
 
     canvas.rotate_clockwise()
 
-    assert canvas.annotations == []
+    line = canvas.annotations[0]
     assert (canvas.image.width(), canvas.image.height()) == (30, 40)
-    assert _colored_pixels(canvas.image, 0, 0, 29, 39) > 0
+    # (x, y) -> (height - y, x): a horizontal line becomes vertical.
+    assert (line.start.x(), line.start.y(), line.end.x(), line.end.y()) == (25, 2, 25, 30)
 
     canvas.undo()
+    line = canvas.annotations[0]
     assert (canvas.image.width(), canvas.image.height()) == (40, 30)
-    assert len(canvas.annotations) == 1
+    assert (line.start.x(), line.start.y(), line.end.x(), line.end.y()) == (2, 5, 30, 5)
     assert _colored_pixels(canvas.image, 0, 0, 39, 29) == 0
 
+
+def test_text_stays_upright_and_mirrors_and_rotations_only_move_it(qt_app):
+    canvas = _white_canvas(120, 60)
+    text = TextAnnotation(QPointF(10, 30), "Hello", QColor("black"), "Arial", 14)
+    canvas._items.append(text)
+    size = (text.bounds().width(), text.bounds().height())
+    center = text.bounds().center()
+
+    canvas.rotate_clockwise()
+
+    assert (text.text, text.font_size) == ("Hello", 14)
+    assert (round(text.bounds().width(), 6), round(text.bounds().height(), 6)) == tuple(round(v, 6) for v in size)
+    # The center follows the image: (x, y) -> (height - y, x) with height 60.
+    assert abs(text.bounds().center().x() - (60 - center.y())) < 1e-6
+    assert abs(text.bounds().center().y() - center.x()) < 1e-6
+
+    canvas.flip_horizontal()
+    assert (round(text.bounds().width(), 6), round(text.bounds().height(), 6)) == tuple(round(v, 6) for v in size)
+
+
+def test_downscaling_scales_annotations_with_the_image_and_clamps_small_values(qt_app):
+    canvas = _white_canvas(200, 100)
+    red = QColor("#e03131")
+    line = LineAnnotation(QPointF(20, 40), QPointF(100, 80), red, 8, LineEndStyle.NONE, LineEndStyle.NONE)
+    text = TextAnnotation(QPointF(40, 60), "Hi", QColor("black"), "Arial", 30)
+    tiny = TextAnnotation(QPointF(40, 20), "x", QColor("black"), "Arial", 8)
+    mosaic = MosaicAnnotation(QRectF(100, 20, 60, 40), 30)
+    canvas._items.extend([line, text, tiny, mosaic])
+
+    assert canvas.scale_down(50)
+
+    assert (canvas.image.width(), canvas.image.height()) == (100, 50)
+    assert (line.start.x(), line.start.y(), line.end.x(), line.end.y()) == (10, 20, 50, 40)
+    assert line.width == 4
+    assert text.font_size == 15
+    assert tiny.font_size == 6  # never below the text dialog's smallest size
+    assert (mosaic.rect.x(), mosaic.rect.width(), mosaic.block) == (50, 30, 15)
+
+    canvas.undo()
+    assert (line.width, text.font_size) != (8, 30)  # the live objects were replaced by the snapshot
+    restored = canvas.annotations
+    assert (restored[0].width, restored[1].font_size, restored[3].block) == (8, 30, 30)
+    assert (canvas.image.width(), canvas.image.height()) == (200, 100)
+
+
+def test_cropping_drops_annotations_outside_and_undo_brings_them_back(qt_app):
+    from PySide6.QtCore import QRect
+
+    canvas = _white_canvas(100, 100)
+    red = QColor("#e03131")
+    inside = RectAnnotation(QRectF(25, 25, 10, 10), red, 2, ShapeStyle.RECTANGLE)
+    straddling = LineAnnotation(QPointF(10, 40), QPointF(60, 40), red, 2, LineEndStyle.NONE, LineEndStyle.NONE)
+    outside = RectAnnotation(QRectF(80, 80, 10, 10), red, 2, ShapeStyle.RECTANGLE)
+    canvas._items.extend([inside, straddling, outside])
+
+    canvas._crop_rect = QRect(20, 20, 40, 40)
+    canvas._apply_crop()
+
+    assert canvas.annotations == [inside, straddling]
+    assert (inside.rect.x(), inside.rect.y()) == (5, 5)
+    assert (straddling.start.x(), straddling.start.y()) == (-10, 20)  # partly outside is kept
+
+    canvas.undo()
+    assert len(canvas.annotations) == 3
+    assert (canvas.image.width(), canvas.image.height()) == (100, 100)
+
+
+def test_mosaic_keeps_covering_the_same_content_after_a_rotation(qt_app):
+    canvas = _white_canvas(60, 40)
+    for x in range(20):
+        for y in range(40):
+            canvas._base.setPixelColor(x, y, QColor("black"))
+    canvas._items.append(MosaicAnnotation(QRectF(2, 2, 12, 12), 4))
+
+    canvas.rotate_clockwise()
+
+    exported = canvas.export_image()
+    mosaic = canvas.annotations[0]
+    center = mosaic.rect.center()
+    assert exported.pixelColor(int(center.x()), int(center.y())) == QColor("black")
+    assert exported.pixelColor(30, 20) == QColor("white")
+
+
+def test_annotations_are_not_painted_outside_the_image(qt_app):
+    canvas = _white_canvas(40, 30)
+    canvas._items.append(
+        LineAnnotation(QPointF(-12, 10), QPointF(20, 10), QColor("#e03131"), 3, LineEndStyle.NONE, LineEndStyle.NONE)
+    )
+
+    shot = canvas.grab().toImage()
+
+    assert shot.pixelColor(CANVAS_PADDING + 10, CANVAS_PADDING + 10) == QColor("#e03131")
+    outside = shot.pixelColor(CANVAS_PADDING - 6, CANVAS_PADDING + 10)
+    assert outside != QColor("#e03131")
 
 def test_mosaic_is_an_editable_object_that_repixelates_when_moved(qt_app):
     canvas = _white_canvas(60, 60)

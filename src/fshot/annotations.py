@@ -19,9 +19,55 @@ from PySide6.QtGui import (
     QPainterPath,
     QPainterPathStroker,
     QPen,
+    QTransform,
 )
 
 from fshot.settings import LineEndStyle, ShapeStyle
+
+MIN_FONT_SIZE = 6  # matches the lower bound of the text dialog's size box
+MIN_LINE_WIDTH = 1.0
+
+
+class ImageTransform:
+    """How image coordinates change when the base image is rotated, flipped,
+    scaled or cropped. ``scale`` is the size change applied to widths and fonts."""
+
+    def __init__(self, matrix: QTransform, scale: float = 1.0) -> None:
+        self.matrix = matrix
+        self.scale = scale
+
+    @classmethod
+    def rotate_clockwise(cls, width: int, height: int) -> "ImageTransform":
+        # A pixel at (x, y) of a width x height image lands at (height - y, x).
+        return cls(QTransform(0, 1, -1, 0, height, 0))
+
+    @classmethod
+    def flip_horizontal(cls, width: int, height: int) -> "ImageTransform":
+        return cls(QTransform(-1, 0, 0, 1, width, 0))
+
+    @classmethod
+    def flip_vertical(cls, width: int, height: int) -> "ImageTransform":
+        return cls(QTransform(1, 0, 0, -1, 0, height))
+
+    @classmethod
+    def resize(cls, old_size: tuple[int, int], new_size: tuple[int, int]) -> "ImageTransform":
+        sx = new_size[0] / old_size[0]
+        sy = new_size[1] / old_size[1]
+        return cls(QTransform.fromScale(sx, sy), (sx + sy) / 2)
+
+    @classmethod
+    def crop(cls, rect: QRect) -> "ImageTransform":
+        return cls(QTransform.fromTranslate(-rect.x(), -rect.y()))
+
+    def point(self, point: QPointF) -> QPointF:
+        return self.matrix.map(point)
+
+    def rect(self, rect: QRectF) -> QRectF:
+        return self.matrix.mapRect(rect.normalized())
+
+    def length(self, value: float, minimum: float) -> float:
+        """Scale a width; untouched when the image size did not change."""
+        return value if self.scale == 1.0 else max(minimum, value * self.scale)
 
 
 def _make_pen(color: QColor, width: float) -> QPen:
@@ -100,6 +146,10 @@ class Annotation:
 
     def finish_edit(self) -> None:
         """Called once a drag ends, so temporary states can be normalized."""
+
+    def transform(self, change: ImageTransform) -> None:
+        """Follow a rotate, flip, resize or crop of the base image, in place."""
+        raise NotImplementedError
 
 
 class LineAnnotation(Annotation):
@@ -193,6 +243,11 @@ class LineAnnotation(Annotation):
         elif name == "end":
             self.end = QPointF(point)
 
+    def transform(self, change: ImageTransform) -> None:
+        self.start = change.point(self.start)
+        self.end = change.point(self.end)
+        self.width = change.length(self.width, MIN_LINE_WIDTH)
+
 
 class RectAnnotation(Annotation):
     """A rectangle or ellipse outline. ``rect`` may be un-normalized mid-drag."""
@@ -265,6 +320,10 @@ class RectAnnotation(Annotation):
     def finish_edit(self) -> None:
         self.rect = self.rect.normalized()
 
+    def transform(self, change: ImageTransform) -> None:
+        self.rect = change.rect(self.rect)
+        self.width = change.length(self.width, MIN_LINE_WIDTH)
+
 
 class PenAnnotation(Annotation):
     """A freehand stroke stored as a polyline. It can be moved but not reshaped."""
@@ -303,6 +362,10 @@ class PenAnnotation(Annotation):
 
     def move_by(self, dx: float, dy: float) -> None:
         self.points = [QPointF(point.x() + dx, point.y() + dy) for point in self.points]
+
+    def transform(self, change: ImageTransform) -> None:
+        self.points = [change.point(point) for point in self.points]
+        self.width = change.length(self.width, MIN_LINE_WIDTH)
 
 
 class TextAnnotation(Annotation):
@@ -352,6 +415,14 @@ class TextAnnotation(Annotation):
 
     def move_by(self, dx: float, dy: float) -> None:
         self.pos = QPointF(self.pos.x() + dx, self.pos.y() + dy)
+
+    def transform(self, change: ImageTransform) -> None:
+        # Text stays upright and unmirrored: only its center follows the image.
+        center = change.point(self.bounds().center())
+        if change.scale != 1.0:
+            self.font_size = max(MIN_FONT_SIZE, round(self.font_size * change.scale))
+        now = self.bounds().center()
+        self.pos = QPointF(self.pos.x() + center.x() - now.x(), self.pos.y() + center.y() - now.y())
 
 
 class MosaicAnnotation(RectAnnotation):
@@ -407,6 +478,11 @@ class MosaicAnnotation(RectAnnotation):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
         painter.drawImage(target.topLeft(), self._cache)
         painter.restore()
+
+    def transform(self, change: ImageTransform) -> None:
+        self.rect = change.rect(self.rect)
+        if change.scale != 1.0:
+            self.block = max(2, min(80, round(self.block * change.scale)))
 
     def bounds(self) -> QRectF:
         return self.rect.normalized()

@@ -159,7 +159,10 @@ Text dialog:
 
 Good to know:
 
-- Rotating, flipping, downscaling, and cropping first merge all annotations into the image. They can no longer be edited individually afterward, although Undo restores them.
+- Rotating, flipping, downscaling, and cropping carry the annotations along with the image. They stay individually editable, and one Undo restores both the image and the annotations:
+  - Text stays upright and is never mirrored; only its position follows (its center is mapped).
+  - Downscaling also scales line widths, text sizes, and mosaic block sizes proportionally; text never goes below 6 pt.
+  - Cropping deletes annotations that fall completely outside the crop (Undo brings them back) and keeps partly visible ones, whose overflow is cut off when saved.
 - Annotations live only in the open tab. A saved image file is the flattened result, so reopening it does not bring the annotations back as editable objects.
 - A moved mosaic re-samples the base image, so it hides whatever is under its new position.
 

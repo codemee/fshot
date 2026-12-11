@@ -18,6 +18,7 @@ from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from fshot.annotations import (
     Annotation,
+    ImageTransform,
     LineAnnotation,
     MosaicAnnotation,
     PenAnnotation,
@@ -136,19 +137,16 @@ class ImageCanvas(QWidget):
         self._image_geometry_changed()
 
     def rotate_clockwise(self) -> None:
-        self._begin_base_edit()
-        self._base = self._base.transformed(QTransform().rotate(90))
-        self._image_geometry_changed()
+        change = ImageTransform.rotate_clockwise(self._base.width(), self._base.height())
+        self._edit_base(self._base.transformed(QTransform().rotate(90)), change)
 
     def flip_horizontal(self) -> None:
-        self._begin_base_edit()
-        self._base = self._base.flipped(Qt.Orientation.Horizontal)
-        self._image_geometry_changed()
+        change = ImageTransform.flip_horizontal(self._base.width(), self._base.height())
+        self._edit_base(self._base.flipped(Qt.Orientation.Horizontal), change)
 
     def flip_vertical(self) -> None:
-        self._begin_base_edit()
-        self._base = self._base.flipped(Qt.Orientation.Vertical)
-        self._image_geometry_changed()
+        change = ImageTransform.flip_vertical(self._base.width(), self._base.height())
+        self._edit_base(self._base.flipped(Qt.Orientation.Vertical), change)
 
     def scale_down(self, percent: int) -> bool:
         if not 1 <= percent < 100:
@@ -157,14 +155,16 @@ class ImageCanvas(QWidget):
         height = max(1, round(self._base.height() * percent / 100))
         if width == self._base.width() and height == self._base.height():
             return False
-        self._begin_base_edit()
-        self._base = self._base.scaled(
-            width,
-            height,
-            Qt.AspectRatioMode.IgnoreAspectRatio,
-            Qt.TransformationMode.SmoothTransformation,
+        change = ImageTransform.resize((self._base.width(), self._base.height()), (width, height))
+        self._edit_base(
+            self._base.scaled(
+                width,
+                height,
+                Qt.AspectRatioMode.IgnoreAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            ),
+            change,
         )
-        self._image_geometry_changed()
         return True
 
     def export_image(self) -> QImage:
@@ -196,6 +196,8 @@ class ImageCanvas(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.translate(CANVAS_PADDING, CANVAS_PADDING)
         painter.scale(self.zoom, self.zoom)
+        # What lies outside the image is not exported, so do not show it either.
+        painter.setClipRect(QRectF(0, 0, self._base.width(), self._base.height()))
         for item in self._items:
             item.paint(painter, self._base)
         preview = self._preview_annotation()
@@ -585,14 +587,25 @@ class ImageCanvas(QWidget):
         if len(self._undo) > MAX_UNDO:
             self._undo.pop(0)
 
-    def _begin_base_edit(self) -> None:
-        """Snapshot, then merge annotations into the pixels before a geometry edit."""
+    def _edit_base(self, new_base: QImage, change: ImageTransform, drop_outside: bool = False) -> None:
+        """Replace the base image and carry every annotation along with it.
+
+        The undo entry holds the old base and the annotations as they were, so a
+        single undo restores both. With ``drop_outside`` (cropping), annotations
+        that no longer touch the image are discarded, as they could not be seen
+        or selected any more.
+        """
         self._push_undo(base_changed=True)
-        if self._items:
-            self._base = self.export_image()
-        self._items = []
-        self._selected = None
+        self._base = new_base
+        for item in self._items:
+            item.transform(change)
+        if drop_outside:
+            visible = QRectF(0, 0, new_base.width(), new_base.height())
+            self._items = [item for item in self._items if item.bounds().intersects(visible)]
+        if self._selected not in self._items:
+            self._selected = None
         self._drag = None
+        self._image_geometry_changed()
 
     def _image_geometry_changed(self) -> None:
         self._start = None
@@ -706,11 +719,7 @@ class ImageCanvas(QWidget):
         if rect.width() < 8 or rect.height() < 8:
             self._crop_rect = QRect(0, 0, self._base.width(), self._base.height())
             return
-        self._begin_base_edit()
-        self._base = self._base.copy(rect)
-        self._crop_rect = QRect(0, 0, self._base.width(), self._base.height())
-        self._sync_size()
-        self.changed.emit()
+        self._edit_base(self._base.copy(rect), ImageTransform.crop(rect), drop_outside=True)
 
     def _cursor_for_crop_handle(self, handle: str) -> Qt.CursorShape:
         if handle in {"nw", "se"}:

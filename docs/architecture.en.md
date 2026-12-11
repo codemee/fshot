@@ -80,7 +80,12 @@ Editing uses a base image plus annotation objects:
 - Hit testing expands lines with `QPainterPathStroker` and allows `HIT_TOLERANCE` (6 pixels, converted to image coordinates).
 - `MosaicAnnotation` extends `RectAnnotation`. It samples the base by scaling down and up, cached under a key that includes `base.cacheKey()`, so moving or resizing re-samples and changing the base invalidates the cache.
 - An undo entry is `(base or None, [annotation clones])`. The base is snapshotted only when it changed; otherwise only the annotation list is cloned. `MAX_UNDO = 50`. Consecutive style changes coalesce into one step through `_style_key`.
-- Rotate, flip, downscale, and crop call `_begin_base_edit()`, which merges annotations into the base before operating (undoable). They are no longer individually editable afterward; keeping them editable would require transforming annotation coordinates, which is not implemented.
+- Rotate, flip, downscale, and crop all go through `_edit_base(new_base, ImageTransform)`: it records the undo entry (old base and annotation clones), installs the new base, then has every annotation run `transform()` to follow it, so one undo restores both. `ImageTransform` describes the coordinate change as a `QTransform` and carries a `scale` that differs from 1 only when downscaling.
+  - Lines, pen strokes, rectangles, ellipses, and mosaics: coordinates (or the four rectangle corners) are mapped; rectangles are normalized afterward.
+  - Text stays upright and is never mirrored: only the center of its box is mapped, and the position is re-aligned for the new font size.
+  - Downscaling scales line width (floor `MIN_LINE_WIDTH` = 1), font size (floor `MIN_FONT_SIZE` = 6), and mosaic block size (2–80) by `scale`; other operations leave them untouched.
+  - Cropping (`drop_outside=True`) removes annotations that no longer intersect the new image; partly visible ones are kept.
+  - `paintEvent` clips annotation painting to the image rectangle, matching the export.
 - Annotations exist only in the open Canvas. Saving writes a flat image, and reopening a file does not restore them; after saving, the same tab can still be edited.
 
 Text annotations are entered through `TextDialog` in `dialogs.py`. Its font list hides system fonts whose names start with `.`; if the current font is one of them, a localized “System font” entry stands in for it and keeps the real name. The default font comes from `QGuiApplication.font().family()`; see [Known Qt pitfalls](qt-pitfalls.en.md) for why.
