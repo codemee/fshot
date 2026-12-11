@@ -477,7 +477,10 @@ class ImageCanvas(QWidget):
                 self.setCursor(self._cursor_for_annotation_handle(name))
                 return
         if self._item_at(self._to_image_f(widget_pos)) is not None:
-            self.setCursor(Qt.CursorShape.SizeAllCursor)
+            # Not SizeAllCursor: Qt on macOS builds that one from an image and crashes
+            # in QImage::toCGImage (as it does for WaitCursor). A hand also reads as "grab".
+            moving = self._drag is not None and self._drag.kind == "move"
+            self.setCursor(Qt.CursorShape.ClosedHandCursor if moving else Qt.CursorShape.OpenHandCursor)
         else:
             self.setCursor(Qt.CursorShape.ArrowCursor)
 

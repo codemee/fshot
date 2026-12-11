@@ -602,3 +602,61 @@ def test_text_dialog_regular_default_font_has_no_system_font_entry(qt_app, monke
 
     assert dialog.font_box.count() == 2
     assert dialog.font_family() == "Zed Mono"
+
+# --------------------------------------------------------------- cursor safety
+
+
+# Qt on macOS builds these two from an image and crashes in QImage::toCGImage.
+UNSAFE_CURSORS = {Qt.CursorShape.SizeAllCursor, Qt.CursorShape.WaitCursor}
+
+
+def test_select_tool_never_uses_cursors_that_crash_qt_on_macos(qt_app, monkeypatch):
+    canvas = _white_canvas()
+    shapes = []
+    original = canvas.setCursor
+
+    def record(cursor):
+        shapes.append(cursor.shape() if hasattr(cursor, "shape") else cursor)
+        original(cursor)
+
+    monkeypatch.setattr(canvas, "setCursor", record)
+    canvas.set_tool(Tool.RECTANGLE)
+    _drag(canvas, (30, 30), (100, 90))
+    canvas.set_tool(Tool.TEXT)
+    canvas.set_tool(Tool.SELECT)
+    for point in ((30, 60), (65, 30), (150, 120), (101, 91)):  # edge, handle, empty, corner
+        canvas._update_select_cursor(QPointF(_at(*point)))
+    QTest.mouseClick(canvas, Qt.MouseButton.LeftButton, pos=_at(30, 60))
+    QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=_at(30, 60))
+    QTest.mouseMove(canvas, _at(40, 60))
+    QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=_at(40, 60))
+
+    assert shapes, "expected the canvas to set some cursors"
+    assert not UNSAFE_CURSORS & set(shapes), set(shapes) & UNSAFE_CURSORS
+
+
+def test_hovering_an_annotation_shows_an_open_hand_and_dragging_a_closed_one(qt_app):
+    canvas = _white_canvas()
+    canvas.set_tool(Tool.RECTANGLE)
+    _drag(canvas, (30, 30), (100, 90))
+    canvas.set_tool(Tool.SELECT)
+
+    canvas._update_select_cursor(QPointF(_at(50, 30)))
+    assert canvas.cursor().shape() == Qt.CursorShape.OpenHandCursor
+
+    QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=_at(50, 30))
+    assert canvas.cursor().shape() == Qt.CursorShape.ClosedHandCursor
+    QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=_at(50, 30))
+
+    canvas._update_select_cursor(QPointF(_at(150, 120)))
+    assert canvas.cursor().shape() == Qt.CursorShape.ArrowCursor
+
+
+def test_no_source_file_asks_qt_for_the_cursors_that_crash_on_macos():
+    import pathlib
+    import re
+
+    source = pathlib.Path(__file__).resolve().parents[1] / "src" / "fshot"
+    for path in source.rglob("*.py"):
+        code = "\n".join(line.split("#", 1)[0] for line in path.read_text(encoding="utf-8").splitlines())
+        assert not re.search(r"\b(SizeAllCursor|WaitCursor)\b", code), path.name
