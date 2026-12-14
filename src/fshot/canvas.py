@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt, Signal
@@ -23,6 +24,7 @@ from fshot.annotations import (
     MosaicAnnotation,
     PenAnnotation,
     RectAnnotation,
+    SnapHit,
     TextAnnotation,
 )
 from fshot.dialogs import TextDialog
@@ -33,6 +35,9 @@ HANDLE_SIZE = 8
 # How close (in widget pixels) a click must be to an annotation to select it.
 HIT_TOLERANCE = 6
 MAX_UNDO = 50
+# How close (in widget pixels) a dragged line end must come to an outline to glue to it.
+SNAP_DISTANCE = 10
+SNAP_HANDLE_COLOR = QColor("#f08c00")  # marks a line end that lands exactly on a handle
 
 
 @dataclass
@@ -64,6 +69,10 @@ class ImageCanvas(QWidget):
         self._preview: QPoint | None = None
         self._raw_preview: QPoint | None = None
         self._pen_points: list[QPointF] = []
+        # Spots on other objects' outlines that the line being drawn or dragged glues to.
+        self._start_snap: SnapHit | None = None
+        self._end_snap: SnapHit | None = None
+        self._drag_snap: SnapHit | None = None
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._crop_rect = QRect(0, 0, self._base.width(), self._base.height())
         self._crop_handle: str | None = None
@@ -95,6 +104,7 @@ class ImageCanvas(QWidget):
         self._drag = None
         self._undo.clear()
         self._style_key = None
+        self._refresh_links()
         self.update()
 
     @property
@@ -114,9 +124,8 @@ class ImageCanvas(QWidget):
         if self.tool is Tool.MEASURE and tool is not Tool.MEASURE:
             self._start = None
             self._preview = None
-        if tool is not Tool.SELECT:
-            self._selected = None
-            self._drag = None
+        # The selection survives a tool change, so a finished drawing can still be adjusted.
+        self._drag = None
         self.tool = tool
         self._update_cursor()
         self.update()
@@ -215,6 +224,7 @@ class ImageCanvas(QWidget):
         painter.restore()
 
         self._draw_selection(painter)
+        self._draw_snap_marks(painter)
         if (
             self._start is not None
             and self._preview is not None
@@ -235,13 +245,19 @@ class ImageCanvas(QWidget):
         if self._preview is None:
             return None
         if self.tool is Tool.LINE:
-            return self._make_line(self._start, self._preview)
+            return self._make_line(self._start, self._preview, self._start_snap, self._end_snap)
         if self.tool is Tool.RECTANGLE:
             return self._make_rect(self._start, self._preview)
         return None
 
-    def _make_line(self, start: QPoint, end: QPoint) -> LineAnnotation:
-        return LineAnnotation(
+    def _make_line(
+        self,
+        start: QPoint,
+        end: QPoint,
+        start_snap: SnapHit | None = None,
+        end_snap: SnapHit | None = None,
+    ) -> LineAnnotation:
+        line = LineAnnotation(
             QPointF(start),
             QPointF(end),
             self.settings.color,
@@ -249,6 +265,11 @@ class ImageCanvas(QWidget):
             self.settings.line_start_style,
             self.settings.line_end_style,
         )
+        if start_snap is not None:
+            line.start, line.start_link = QPointF(start_snap[0]), start_snap[1]
+        if end_snap is not None:
+            line.end, line.end_link = QPointF(end_snap[0]), end_snap[1]
+        return line
 
     def _make_rect(self, start: QPoint, end: QPoint) -> RectAnnotation:
         return RectAnnotation(
@@ -275,11 +296,25 @@ class ImageCanvas(QWidget):
             self.setFocus(Qt.FocusReason.MouseFocusReason)
             self._press_select(event.position())
             return
+        self.setFocus(Qt.FocusReason.MouseFocusReason)
+        # Every tool can adjust the selected object through its handles; any other
+        # press starts something new and drops the selection.
+        if self._selected is not None:
+            name = self._handle_at(self._selected, event.position())
+            if name:
+                self._drag = _Drag(name, self._to_image_f(event.position()))
+                return
+            self._selected = None
+            self._style_key = None
+            self.update()
         if self.tool == Tool.TEXT:
             self._place_text(point)
             return
-        self.setFocus(Qt.FocusReason.MouseFocusReason)
         self._start = point
+        self._end_snap = None
+        self._start_snap = None
+        if self.tool is Tool.LINE and not self._snap_disabled(event):
+            self._start_snap = self._snap_at(self._to_image_f(event.position()))
         self._raw_preview = point
         self._preview = point
         self._pen_points = [QPointF(point)] if self.tool is Tool.PEN else []
@@ -299,6 +334,11 @@ class ImageCanvas(QWidget):
         if self.tool is Tool.SELECT:
             self._update_select_cursor(event.position())
             return
+        if self._start is None and self._selected is not None:
+            name = self._handle_at(self._selected, event.position())
+            if name:
+                self.setCursor(self._cursor_for_annotation_handle(name))
+                return
         self._update_cursor()
         if self._start is None:
             return
@@ -309,6 +349,8 @@ class ImageCanvas(QWidget):
                 self._pen_points.append(QPointF(point))
         self._raw_preview = point
         self._preview = self._constrained_point(point, bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier))
+        if self.tool is Tool.LINE:
+            self._end_snap = self._line_end_snap(event)
         self.update()
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
@@ -328,8 +370,9 @@ class ImageCanvas(QWidget):
             self._clamp(self._to_image(event.position().toPoint())),
             bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier))
         if self.tool == Tool.LINE:
-            if end != self._start:
-                self._add_item(self._make_line(self._start, end))
+            line = self._make_line(self._start, end, self._start_snap, self._line_end_snap(event))
+            if line.start != line.end:
+                self._add_item(line)
         elif self.tool == Tool.RECTANGLE:
             if end != self._start:
                 self._add_item(self._make_rect(self._start, end))
@@ -347,9 +390,21 @@ class ImageCanvas(QWidget):
         self._start = None
         self._preview = None
         self._pen_points = []
+        self._start_snap = self._end_snap = None
         self.update()
 
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
+        item = self._selected
+        if event.button() == Qt.MouseButton.LeftButton and isinstance(item, LineAnnotation):
+            name = self._handle_at(item, event.position())
+            if name in {"control1", "control2"}:
+                # Double-clicking a control point puts it back on the straight line.
+                if item.clone().reset_control(name):
+                    self._push_undo()
+                    item.reset_control(name)
+                    self.changed.emit()
+                    self.update()
+                return
         if self.tool is Tool.SELECT and event.button() == Qt.MouseButton.LeftButton:
             item = self._item_at(self._to_image_f(event.position()))
             if isinstance(item, TextAnnotation):
@@ -399,15 +454,29 @@ class ImageCanvas(QWidget):
             if dx == 0 and dy == 0:
                 return
             self._ensure_drag_undo(drag)
+            if isinstance(item, LineAnnotation):
+                item.set_link("start", None)  # moving the whole line unglues it
+                item.set_link("end", None)
             item.move_by(dx, dy)
             drag.last = point
         else:
             point = self._clamp_f(point)
-            if isinstance(item, LineAnnotation) and event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
-                anchor = item.end if drag.kind == "start" else item.start
-                point = self._axis_aligned(anchor, point)
-            self._ensure_drag_undo(drag)
+            snap = None
+            if isinstance(item, LineAnnotation) and drag.kind in {"start", "end"}:
+                if event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+                    anchor = item.end if drag.kind == "start" else item.start
+                    point = self._axis_aligned(anchor, point)
+                elif not self._snap_disabled(event):
+                    snap = self._snap_at(self._to_image_f(event.position()), item)
+                if snap is not None:
+                    point = snap[0]
+                self._ensure_drag_undo(drag)
+                item.set_link(drag.kind, snap[1] if snap is not None else None)
+            else:
+                self._ensure_drag_undo(drag)
+            self._drag_snap = snap
             item.set_handle(drag.kind, point)
+        self._refresh_links()
         self.update()
 
     def _ensure_drag_undo(self, drag: _Drag) -> None:
@@ -419,6 +488,7 @@ class ImageCanvas(QWidget):
     def _finish_drag(self) -> None:
         drag, item = self._drag, self._selected
         self._drag = None
+        self._drag_snap = None
         if drag is None:
             return
         if item is not None:
@@ -444,6 +514,7 @@ class ImageCanvas(QWidget):
             self._push_undo()
             self._style_key = key
         item.set_style(**style)
+        self._refresh_links()
         self.changed.emit()
         self.update()
         return True
@@ -455,6 +526,7 @@ class ImageCanvas(QWidget):
         self._items.remove(self._selected)
         self._selected = None
         self._drag = None
+        self._refresh_links()
         self.changed.emit()
         self.update()
         return True
@@ -478,6 +550,7 @@ class ImageCanvas(QWidget):
         item.set_style(font_family=family, font_size=size)
         # Remember the choice for the next text, as with color and width.
         self.settings.font_family, self.settings.font_size = family, size
+        self._refresh_links()
         self.changed.emit()
         self.update()
 
@@ -496,30 +569,109 @@ class ImageCanvas(QWidget):
             self.setCursor(Qt.CursorShape.ArrowCursor)
 
     def _cursor_for_annotation_handle(self, name: str) -> Qt.CursorShape:
-        if name in {"start", "end"}:
+        if name in {"start", "end", "control1", "control2"}:
             return Qt.CursorShape.CrossCursor
         return self._cursor_for_crop_handle(name)
 
     def _draw_selection(self, painter: QPainter) -> None:
         item = self._selected
-        if item is None:
+        if item is not None:
+            self._draw_handles(painter, item, item.handles().values())
+    # ------------------------------------------------------------------- snapping
+
+    @staticmethod
+    def _snap_disabled(event: QMouseEvent) -> bool:
+        return bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
+
+    def _line_end_snap(self, event: QMouseEvent) -> SnapHit | None:
+        shift = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
+        if shift or self._snap_disabled(event):
+            return None
+        return self._snap_at(self._to_image_f(event.position()))
+
+    def _snap_at(self, point: QPointF, exclude: Annotation | None = None) -> SnapHit | None:
+        """The closest outline spot of any other object within reach of `point`."""
+        tolerance = SNAP_DISTANCE / self.zoom
+        best = None
+        best_rank = (False, 0.0)
+        for item in reversed(self._items):
+            if item is exclude:
+                continue
+            hit = item.snap(point, tolerance)
+            if hit is None:
+                continue
+            # A handle always beats a plain outline spot, so two objects' handles can be joined.
+            rank = (not hit.at_handle, math.hypot(hit.point.x() - point.x(), hit.point.y() - point.y()))
+            if best is None or rank < best_rank:
+                best, best_rank = hit, rank
+        return best
+
+    def _refresh_links(self) -> None:
+        """Move every glued line end to where its object's outline is now."""
+        lines = [item for item in self._items if isinstance(item, LineAnnotation)]
+        if not any(line.start_link or line.end_link for line in lines):
             return
-        bounds = item.bounds()
-        rect = QRectF(self._to_widget_f(bounds.topLeft()), self._to_widget_f(bounds.bottomRight()))
-        painter.save()
+        by_uid = {item.uid: item for item in self._items}
+        for _ in range(3):  # lines glued to lines settle within a few passes
+            for line in lines:
+                for name in ("start", "end"):
+                    link = line.link_of(name)
+                    if link is None:
+                        continue
+                    target = by_uid.get(link.uid)
+                    point = target.anchor_point(link) if target is not None and target is not line else None
+                    if point is None:
+                        line.set_link(name, None)
+                    else:
+                        line.set_handle(name, point)
+
+    def _draw_snap_marks(self, painter: QPainter) -> None:
+        """While a line end is being placed, show the object it would glue to as if it were
+        selected (its handles), and mark the spot; a handle gets a stronger mark."""
+        hits = [hit for hit in (self._start_snap, self._end_snap, self._drag_snap) if hit is not None]
+        if not hits:
+            return
+        by_uid = {item.uid: item for item in self._items}
         accent = QColor("#1971c2")
-        pen = QPen(accent, 1, Qt.PenStyle.DashLine)
-        painter.setPen(pen)
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawRect(rect)
-        painter.setPen(QPen(accent, 1))
-        painter.setBrush(QColor("#ffffff"))
-        half = HANDLE_SIZE / 2
-        for point in item.handles().values():
-            center = self._to_widget_f(point)
-            painter.drawRect(QRectF(center.x() - half, center.y() - half, HANDLE_SIZE, HANDLE_SIZE))
+        painter.save()
+        for hit in hits:
+            target = by_uid.get(hit.link.uid)
+            if target is not None:
+                self._draw_handles(painter, target, target.anchor_handles(), highlight=hit.point if hit.at_handle else None)
+        for hit in hits:
+            center = self._to_widget_f(hit.point)
+            if hit.at_handle:
+                painter.setPen(QPen(SNAP_HANDLE_COLOR, 2))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawEllipse(center, 11, 11)
+                painter.setPen(QPen(QColor("#ffffff"), 2))
+                painter.setBrush(SNAP_HANDLE_COLOR)
+                painter.drawEllipse(center, 5, 5)
+            else:
+                painter.setPen(QPen(accent, 2))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawEllipse(center, 7, 7)
         painter.restore()
 
+    def _draw_handles(
+        self, painter: QPainter, item: Annotation, points, highlight: QPointF | None = None
+    ) -> None:
+        """The dashed frame and handle squares shown around a selected (or glue-target) object."""
+        bounds = item.bounds()
+        rect = QRectF(self._to_widget_f(bounds.topLeft()), self._to_widget_f(bounds.bottomRight()))
+        accent = QColor("#1971c2")
+        painter.save()
+        painter.setPen(QPen(accent, 1, Qt.PenStyle.DashLine))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRect(rect)
+        half = HANDLE_SIZE / 2
+        for point in points:
+            center = self._to_widget_f(point)
+            lit = highlight is not None and point == highlight
+            painter.setPen(QPen(SNAP_HANDLE_COLOR if lit else accent, 1))
+            painter.setBrush(SNAP_HANDLE_COLOR if lit else QColor("#ffffff"))
+            painter.drawRect(QRectF(center.x() - half, center.y() - half, HANDLE_SIZE, HANDLE_SIZE))
+        painter.restore()
     # --------------------------------------------------------------- constraints
 
     def _constrained_point(self, point: QPoint, shift: bool) -> QPoint:
@@ -546,15 +698,16 @@ class ImageCanvas(QWidget):
     def _shift_preview(self, pressed: bool) -> None:
         if self._start is not None and self._raw_preview is not None:
             self._preview = self._constrained_point(self._raw_preview, pressed)
+            if pressed:
+                self._end_snap = None  # the axis constraint wins over gluing
             self.update()
 
     def keyPressEvent(self, event) -> None:
         if event.key() == Qt.Key.Key_Shift:
             self._shift_preview(True)
-        elif self.tool is Tool.SELECT and event.key() in {Qt.Key.Key_Delete, Qt.Key.Key_Backspace}:
+        elif self._selected is not None and event.key() in {Qt.Key.Key_Delete, Qt.Key.Key_Backspace}:
             self.delete_selected()
-
-        elif self.tool is Tool.SELECT and event.key() == Qt.Key.Key_Escape and self._selected is not None:
+        elif self._selected is not None and event.key() == Qt.Key.Key_Escape:
             self._selected = None
             self._drag = None
             self.update()
@@ -581,6 +734,7 @@ class ImageCanvas(QWidget):
     def _add_item(self, item: Annotation) -> None:
         self._push_undo()
         self._items.append(item)
+        self._selected = item  # a finished drawing stays selected for adjusting
         self.changed.emit()
 
     def _add_mosaic(self, rect: QRect) -> None:
@@ -614,6 +768,7 @@ class ImageCanvas(QWidget):
         if self._selected not in self._items:
             self._selected = None
         self._drag = None
+        self._refresh_links()
         self._image_geometry_changed()
 
     def _image_geometry_changed(self) -> None:

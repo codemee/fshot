@@ -139,13 +139,17 @@ Hold <kbd>Shift</kbd> while drawing a line to constrain it horizontally or verti
 
 Lines, rectangles/ellipses, freehand pen strokes, text, and mosaics are separate objects. They are not burned into the image when drawn; they are merged with the image only when you save or copy. Within the same tab you can keep editing after saving.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/dark/select.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/select.png"><img src="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/select.png" width="28" height="28" alt="Select"></picture> Switch to the **Select** tool (<kbd>Alt</kbd>+<kbd>E</kbd>) first, then:
+A finished object is selected automatically and shows its handles, so you can drag a handle to adjust it without switching tools. To click or move older annotations, switch to the **Select** tool.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/dark/select.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/select.png"><img src="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/select.png" width="28" height="28" alt="Select"></picture> With the **Select** tool (<kbd>Alt</kbd>+<kbd>E</kbd>) you can select and move any annotation; every tool can work the handles of the currently selected object:
 
 | To… | Do this |
 | --- | --- |
-| Select an annotation | Click it; click empty space or press <kbd>Esc</kbd> to deselect |
+| Select an annotation | A finished drawing is selected automatically, or click it with the Select tool. Press <kbd>Esc</kbd> to deselect (clicking empty space with the Select tool also works) |
 | Move it | The pointer becomes an open hand over an annotation and a closed hand while you drag |
 | Change length or size | Drag a line endpoint, or a handle of a rectangle/ellipse or mosaic |
+| Bend a line into a curve | A line is a Bezier curve with a control point at 1/3 and 2/3 of its length. Drag one to bend it; double-click a control point to put it back on the line, and when both are back the line is straight |
+| Glue a line end to another object | While drawing or dragging a line end near a rectangle, ellipse, text frame, line, or pen stroke, it snaps on and shows that object's handles; landing on a handle turns orange. Moving or resizing the object later drags the line end along. Hold <kbd>Ctrl</kbd> to skip snapping; <kbd>Shift</kbd> (horizontal/vertical) does not snap; dragging the end away or moving the whole line unglues it |
 | Change width or color | Open the Line width and color panel with the annotation selected; only that annotation changes. Mosaics have no color; their width sets the block size |
 | Edit text, font, or size | Double-click the text with the Select tool to reopen the text dialog (<kbd>Enter</kbd>/<kbd>F2</kbd> stay reserved for renaming tabs) |
 | Delete | Select it and press <kbd>Delete</kbd> or <kbd>Backspace</kbd> |

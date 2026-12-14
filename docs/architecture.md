@@ -214,12 +214,19 @@
 
 - **像素雜湊**：manifest 保存可見圖片轉成 `Format_ARGB32` 後的 SHA-256（含尺寸）。檔案自己的雜湊無法放進檔案內，所以改用解碼後像素。開啟時重新計算，不吻合就回傳 `None`，以一般圖片開啟，避免把舊標註蓋在被其他程式改過的圖上。
 - **容錯**：沒有區塊、CRC 錯誤、ZIP 損毀、格式版本較新、出現不認得的標註種類、數值不是有限數字，`read()` 一律回傳 `None`，不拋例外，退回一般圖片。
-- **序列化**：每個標註轉成 `{"type": ..., ...}`，顏色用 `#aarrggbb`，列舉用其值。馬賽克必須先於矩形判斷（它是子類別）。
+- **序列化**：每個標註轉成 `{"type": ..., ...}`，顏色用 `#aarrggbb`，列舉用其值。馬賽克必須先於矩形判斷（它是子類別）。每個標註另存 `id`（`Annotation.uid`，複製與復原時保持不變）；曲線直線存 `control1`／`control2`，黏附的線端存 `start_link`／`end_link`（`{id, kind, a, b}`）。缺少這些欄位的舊檔照常讀入，視為直線、未黏附。
 - **檔名規則**：`is_editable_path` 以 `.fshot.png` 結尾即視為可編輯；`resolve_save_target` 先看輸入的檔名，只有檔名沒有副檔名或是一般 `.png` 時才套用所選的檔案類型。`Ctrl+S` 依檔名決定格式，從一般 PNG 開啟的檔案不會被升級。
 - **存檔流程**（`main_window._save_to_path`）：目標是 `.fshot.png` 且有標註時，先在有馬賽克的情況下以 `MessageDialog.question` 警告（每次），再寫入 `*.tmp` 並 `os.replace`，失敗清除暫存檔。沒有標註時只寫一般 PNG。`SAVE_EDITABLE_KEY` 記住上次在對話框選的類型。
 - **重新命名**：`with_marker` 確保改名後仍以 `.fshot` 結尾。
 - **開啟**：`_open_image_path` 對 `.png` 讀入位元組，`read()` 有結果就以還原的底圖建立頁籤並呼叫 `ImageCanvas.set_annotations`（清空復原紀錄、不發出 `changed`），頁籤是乾淨狀態；復原紀錄不保存，重開後從空歷史開始。
 - **隱私**：嵌入的是未打馬賽克的原圖，這是可再編輯的必然代價。對策是檔名記號、對話框類型名稱、有馬賽克時的警告，以及剪貼簿與拖曳輸出一律是平面圖。
+
+### 貝茲曲線與線端黏附
+
+- **曲線**：`LineAnnotation` 是三次貝茲曲線。`control1`／`control2` 為 `None` 時落在線上 1/3、2/3 處並跟著端點走，所以預設是直線，只有被拖過才存明確座標。雙擊控制點呼叫 `reset_control` 還原。箭頭方向取端點處的切線。
+- **吸附**：`Annotation.snap()` 在容許距離（`SNAP_DISTANCE` 個螢幕像素）內回傳 `SnapHit(point, link, at_handle)`。有 `anchor_handles()`（矩形的角與邊中點、橢圓的四個邊中點、文字外框、直線與筆跡的首尾）在範圍內時優先吸到控制點，`ImageCanvas._snap_at` 也讓控制點勝過較近的框線。按 `Ctrl` 停用，`Shift` 軸向鎖定時不吸附。
+- **連結**：`AnchorLink(uid, kind, a, b)` 以物件 `uid` 指向目標。`box` 記錄在外框中的比例位置（矩形、橢圓、文字、馬賽克：縮放後仍在同一處）；`path` 記錄沿輪廓長度的比例（直線、筆跡：重塑後仍沿線）。`ImageCanvas._refresh_links()` 在移動、縮放、改樣式、刪除、影像變換之後把被黏的線端移到目標的新位置，目標消失則解除。拖離線端或移動整條線也會解除。復原快照內含連結，因為 `uid` 在 `clone()` 時保留。
+- **畫面**：拖曳或繪製時 `_draw_snap_marks` 以選取時的樣式顯示目標的控制點，吸到控制點時改用橘色。
 
 文字標註由 `dialogs.py` 的 `TextDialog` 輸入。字型下拉清單隱藏名稱以 `.` 開頭的系統字型，若目前字型就是其中之一，改以「系統字型」項目表示並保留真實名稱。預設字型取自 `QGuiApplication.font().family()`，原因見[已知的 Qt 陷阱](qt-pitfalls.md)。
 

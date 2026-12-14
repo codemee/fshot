@@ -8,6 +8,8 @@ the image is exported, so what is saved is exactly what was on screen.
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
+from typing import NamedTuple
 
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt
 from PySide6.QtGui import (
@@ -85,6 +87,68 @@ def _stroke_contains(path: QPainterPath, width: float, point: QPointF) -> bool:
     return stroker.createStroke(path).contains(point)
 
 
+SNAP_BOX = "box"  # anchored by position inside the object's box: survives resizing
+SNAP_PATH = "path"  # anchored by fraction of the outline's length: survives reshaping
+
+_next_uid = 1
+
+
+@dataclass(frozen=True)
+class AnchorLink:
+    """Where a line end is glued: the object with id ``uid`` and a spot on its outline.
+
+    ``box`` links store (a, b) as fractions of the object's box; ``path`` links store
+    ``a`` as the fraction of the outline's length."""
+
+    uid: int
+    kind: str
+    a: float
+    b: float = 0.0
+
+
+class SnapHit(NamedTuple):
+    """Where a line end would glue: the spot, the link that finds it again, and whether the
+    spot is one of the object's own handles (as opposed to anywhere along its outline)."""
+
+    point: QPointF
+    link: AnchorLink
+    at_handle: bool = False
+
+
+def _polylines(path: QPainterPath) -> list[list[QPointF]]:
+    lines = []
+    for polygon in path.toSubpathPolygons():
+        points = [polygon.at(index) for index in range(polygon.count())]
+        if len(points) > 1 and polygon.isClosed() and points[0] != points[-1]:
+            points.append(points[0])
+        if len(points) > 1:
+            lines.append(points)
+    return lines
+
+
+def _nearest_on_polylines(
+    lines: list[list[QPointF]], point: QPointF
+) -> tuple[float, QPointF, float] | None:
+    """The closest spot on the polylines: (distance, spot, fraction of first line's length)."""
+    best = None
+    for line_index, points in enumerate(lines):
+        total = sum(math.hypot(b.x() - a.x(), b.y() - a.y()) for a, b in zip(points, points[1:]))
+        run = 0.0
+        for a, b in zip(points, points[1:]):
+            dx, dy = b.x() - a.x(), b.y() - a.y()
+            length = math.hypot(dx, dy)
+            if length == 0:
+                continue
+            t = max(0.0, min(1.0, ((point.x() - a.x()) * dx + (point.y() - a.y()) * dy) / (length * length)))
+            spot = QPointF(a.x() + dx * t, a.y() + dy * t)
+            distance = math.hypot(point.x() - spot.x(), point.y() - spot.y())
+            if best is None or distance < best[0]:
+                fraction = (run + t * length) / total if line_index == 0 and total else 0.0
+                best = (distance, spot, fraction)
+            run += length
+    return best
+
+
 class Annotation:
     """Common interface for objects that can be selected and edited."""
 
@@ -93,6 +157,92 @@ class Annotation:
     supports_color = True
     supports_width = True
     supports_font = False
+    anchor_kind = SNAP_BOX
+    _uid: int | None = None
+
+    @property
+    def uid(self) -> int:
+        """A number that stays the same across clones, so links survive undo."""
+        global _next_uid
+        if self._uid is None:
+            self._uid = _next_uid
+            _next_uid += 1
+        return self._uid
+
+    def adopt_uid(self, uid: int) -> None:
+        global _next_uid
+        self._uid = uid
+        _next_uid = max(_next_uid, uid + 1)
+
+    def _carry_identity(self, copy: "Annotation") -> "Annotation":
+        copy._uid = self.uid
+        return copy
+
+    def outline(self) -> QPainterPath:
+        """The geometric outline line ends can be glued to (no stroke width)."""
+        return self.path()
+
+    def path(self) -> QPainterPath:
+        raise NotImplementedError
+
+    def anchor_handles(self) -> list[QPointF]:
+        """The points on the outline that line ends prefer to glue to (the corners and
+        edge middles of the object's box unless a subclass knows better)."""
+        box = self.outline().boundingRect()
+        left, right, top, bottom = box.left(), box.right(), box.top(), box.bottom()
+        cx, cy = box.center().x(), box.center().y()
+        return [
+            QPointF(left, top), QPointF(cx, top), QPointF(right, top), QPointF(right, cy),
+            QPointF(right, bottom), QPointF(cx, bottom), QPointF(left, bottom), QPointF(left, cy),
+        ]
+
+    def snap(self, point: QPointF, tolerance: float) -> SnapHit | None:
+        """Where a line end near ``point`` would glue: a handle if one is within
+        ``tolerance``, otherwise the closest spot on the outline."""
+        if not self.bounds().adjusted(-tolerance, -tolerance, tolerance, tolerance).contains(point):
+            return None
+        path = self.outline()
+        lines = _polylines(path)
+        if self.anchor_kind == SNAP_PATH:
+            lines = lines[:1]
+        handle = None
+        for candidate in self.anchor_handles():
+            distance = math.hypot(candidate.x() - point.x(), candidate.y() - point.y())
+            if distance <= tolerance and (handle is None or distance < handle[0]):
+                handle = (distance, candidate)
+        if handle is not None:
+            spot, at_handle = QPointF(handle[1]), True
+        else:
+            best = _nearest_on_polylines(lines, point)
+            if best is None or best[0] > tolerance:
+                return None
+            spot, at_handle = best[1], False
+        if self.anchor_kind == SNAP_PATH:
+            nearest = _nearest_on_polylines(lines, spot)
+            return SnapHit(spot, AnchorLink(self.uid, SNAP_PATH, nearest[2] if nearest else 0.0), at_handle)
+        box = path.boundingRect()
+        u = (spot.x() - box.left()) / box.width() if box.width() else 0.5
+        v = (spot.y() - box.top()) / box.height() if box.height() else 0.5
+        return SnapHit(spot, AnchorLink(self.uid, SNAP_BOX, u, v), at_handle)
+    def anchor_point(self, link: AnchorLink) -> QPointF | None:
+        """Where a link to this object lands now, after the object moved or changed."""
+        path = self.outline()
+        if link.kind == SNAP_PATH:
+            lines = _polylines(path)
+            if not lines:
+                return None
+            points = lines[0]
+            total = sum(math.hypot(b.x() - a.x(), b.y() - a.y()) for a, b in zip(points, points[1:]))
+            remaining = max(0.0, min(1.0, link.a)) * total
+            for a, b in zip(points, points[1:]):
+                length = math.hypot(b.x() - a.x(), b.y() - a.y())
+                if length and remaining <= length:
+                    t = remaining / length
+                    return QPointF(a.x() + (b.x() - a.x()) * t, a.y() + (b.y() - a.y()) * t)
+                remaining -= length
+            return QPointF(points[-1])
+        box = path.boundingRect()
+        return QPointF(box.left() + link.a * box.width(), box.top() + link.b * box.height())
 
     @property
     def style_width(self) -> float:
@@ -153,6 +303,8 @@ class Annotation:
 
 
 class LineAnnotation(Annotation):
+    anchor_kind = SNAP_PATH
+
     def __init__(
         self,
         start: QPointF,
@@ -161,31 +313,85 @@ class LineAnnotation(Annotation):
         width: float,
         start_style: LineEndStyle,
         end_style: LineEndStyle,
+        control1: QPointF | None = None,
+        control2: QPointF | None = None,
+        start_link: AnchorLink | None = None,
+        end_link: AnchorLink | None = None,
     ) -> None:
+        # Ends glued to another object; the canvas keeps them on that object's outline.
+        self.start_link = start_link
+        self.end_link = end_link
         self.start = QPointF(start)
         self.end = QPointF(end)
         self.color = QColor(color)
         self.width = float(width)
         self.start_style = start_style
         self.end_style = end_style
+        # A cubic Bezier curve. ``None`` controls sit on the straight line (at 1/3 and
+        # 2/3), so an untouched line is straight and follows its endpoints.
+        self._control1 = QPointF(control1) if control1 is not None else None
+        self._control2 = QPointF(control2) if control2 is not None else None
+
+    @property
+    def control1(self) -> QPointF:
+        if self._control1 is not None:
+            return QPointF(self._control1)
+        return self.start + (self.end - self.start) / 3
+
+    @property
+    def control2(self) -> QPointF:
+        if self._control2 is not None:
+            return QPointF(self._control2)
+        return self.start + (self.end - self.start) * 2 / 3
+
+    @property
+    def is_curved(self) -> bool:
+        return self._control1 is not None or self._control2 is not None
 
     def clone(self) -> "LineAnnotation":
-        return LineAnnotation(
-            self.start, self.end, self.color, self.width, self.start_style, self.end_style
+        return self._carry_identity(
+            LineAnnotation(
+                self.start, self.end, self.color, self.width, self.start_style, self.end_style,
+                self._control1, self._control2, self.start_link, self.end_link,
+            )
         )
+
+    def link_of(self, name: str) -> AnchorLink | None:
+        return self.start_link if name == "start" else self.end_link
+
+    def set_link(self, name: str, link: AnchorLink | None) -> None:
+        if name == "start":
+            self.start_link = link
+        else:
+            self.end_link = link
 
     def path(self) -> QPainterPath:
         path = QPainterPath(self.start)
-        path.lineTo(self.end)
+        if self.is_curved:
+            path.cubicTo(self.control1, self.control2, self.end)
+        else:
+            path.lineTo(self.end)
         return path
+
+    def _tangent_source(self, at_end: bool) -> QPointF:
+        """The point the curve approaches the given end from, for arrowhead direction."""
+        tip = self.end if at_end else self.start
+        candidates = (self.control2, self.control1) if at_end else (self.control1, self.control2)
+        for point in candidates:
+            if math.hypot(point.x() - tip.x(), point.y() - tip.y()) >= 2:
+                return point
+        return self.start if at_end else self.end
 
     def paint(self, painter: QPainter, base: QImage | None = None) -> None:
         painter.save()
         painter.setPen(_make_pen(self.color, self.width))
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawLine(self.start, self.end)
-        self._paint_end(painter, self.start, self.end, self.start_style)
-        self._paint_end(painter, self.end, self.start, self.end_style)
+        if self.is_curved:
+            painter.drawPath(self.path())
+        else:
+            painter.drawLine(self.start, self.end)
+        self._paint_end(painter, self.start, self._tangent_source(False), self.start_style)
+        self._paint_end(painter, self.end, self._tangent_source(True), self.end_style)
         painter.restore()
 
     def _paint_end(
@@ -225,7 +431,8 @@ class LineAnnotation(Annotation):
                 margin = max(margin, max(4.0, self.width * 1.75))
             elif style is LineEndStyle.ARROW:
                 margin = max(margin, max(10.0, self.width * 5))
-        return QRectF(self.start, self.end).normalized().adjusted(-margin, -margin, margin, margin)
+        box = self.path().controlPointRect() if self.is_curved else QRectF(self.start, self.end).normalized()
+        return box.adjusted(-margin, -margin, margin, margin)
 
     def hit_test(self, point: QPointF, tolerance: float) -> bool:
         return _stroke_contains(self.path(), self.width + 2 * tolerance, point)
@@ -233,19 +440,49 @@ class LineAnnotation(Annotation):
     def move_by(self, dx: float, dy: float) -> None:
         self.start = QPointF(self.start.x() + dx, self.start.y() + dy)
         self.end = QPointF(self.end.x() + dx, self.end.y() + dy)
+        if self._control1 is not None:
+            self._control1 = QPointF(self._control1.x() + dx, self._control1.y() + dy)
+        if self._control2 is not None:
+            self._control2 = QPointF(self._control2.x() + dx, self._control2.y() + dy)
+
+    def anchor_handles(self) -> list[QPointF]:
+        return [QPointF(self.start), QPointF(self.end)]
+
+    def reset_control(self, name: str) -> bool:
+        """Put a control point back on the straight line; return whether it moved."""
+        if name == "control1" and self._control1 is not None:
+            self._control1 = None
+            return True
+        if name == "control2" and self._control2 is not None:
+            self._control2 = None
+            return True
+        return False
 
     def handles(self) -> dict[str, QPointF]:
-        return {"start": QPointF(self.start), "end": QPointF(self.end)}
+        return {
+            "start": QPointF(self.start),
+            "end": QPointF(self.end),
+            "control1": self.control1,
+            "control2": self.control2,
+        }
 
     def set_handle(self, name: str, point: QPointF) -> None:
         if name == "start":
             self.start = QPointF(point)
         elif name == "end":
             self.end = QPointF(point)
+        elif name == "control1":
+            self._control1 = QPointF(point)
+        elif name == "control2":
+            self._control2 = QPointF(point)
 
     def transform(self, change: ImageTransform) -> None:
         self.start = change.point(self.start)
         self.end = change.point(self.end)
+        if self._control1 is not None:
+            self._control1 = change.point(self._control1)
+        if self._control2 is not None:
+            self._control2 = change.point(self._control2)
         self.width = change.length(self.width, MIN_LINE_WIDTH)
 
 
@@ -258,8 +495,14 @@ class RectAnnotation(Annotation):
         self.width = float(width)
         self.shape_style = shape_style
 
+    def anchor_handles(self) -> list[QPointF]:
+        points = super().anchor_handles()
+        if self.shape_style is ShapeStyle.ELLIPSE:
+            return [points[1], points[3], points[5], points[7]]  # only the edge middles touch it
+        return points
+
     def clone(self) -> "RectAnnotation":
-        return RectAnnotation(self.rect, self.color, self.width, self.shape_style)
+        return self._carry_identity(RectAnnotation(self.rect, self.color, self.width, self.shape_style))
 
     def path(self) -> QPainterPath:
         path = QPainterPath()
@@ -328,13 +571,18 @@ class RectAnnotation(Annotation):
 class PenAnnotation(Annotation):
     """A freehand stroke stored as a polyline. It can be moved but not reshaped."""
 
+    anchor_kind = SNAP_PATH
+
     def __init__(self, points: list[QPointF], color: QColor, width: float) -> None:
         self.points = [QPointF(point) for point in points]
         self.color = QColor(color)
         self.width = float(width)
 
+    def anchor_handles(self) -> list[QPointF]:
+        return [QPointF(self.points[0]), QPointF(self.points[-1])]
+
     def clone(self) -> "PenAnnotation":
-        return PenAnnotation(self.points, self.color, self.width)
+        return self._carry_identity(PenAnnotation(self.points, self.color, self.width))
 
     def path(self) -> QPainterPath:
         path = QPainterPath(self.points[0])
@@ -382,7 +630,15 @@ class TextAnnotation(Annotation):
         self.font_size = font_size
 
     def clone(self) -> "TextAnnotation":
-        return TextAnnotation(self.pos, self.text, self.color, self.font_family, self.font_size)
+        return self._carry_identity(
+            TextAnnotation(self.pos, self.text, self.color, self.font_family, self.font_size)
+        )
+
+    def path(self) -> QPainterPath:
+        """The text's virtual frame, which line ends can be glued to."""
+        path = QPainterPath()
+        path.addRect(self.bounds())
+        return path
 
     def font(self) -> QFont:
         return QFont(self.font_family, self.font_size)
@@ -442,7 +698,7 @@ class MosaicAnnotation(RectAnnotation):
         return self.block / 3
 
     def clone(self) -> "MosaicAnnotation":
-        return MosaicAnnotation(self.rect, self.block)
+        return self._carry_identity(MosaicAnnotation(self.rect, self.block))
 
     def set_style(self, color=None, width=None, font_family=None, font_size=None) -> bool:
         # The stroke-width control doubles as the mosaic block size, as when drawing.

@@ -265,11 +265,23 @@ def test_drawing_tools_do_not_grab_existing_annotations(qt_app):
     canvas = _white_canvas()
     canvas.set_tool(Tool.LINE)
     _drag(canvas, (20, 20), (120, 20))
-    _drag(canvas, (20, 20), (20, 100))  # starts on the first line's endpoint
+    _drag(canvas, (60, 20), (60, 100))  # on the first line, but not on a handle
 
     assert len(canvas.annotations) == 2
     first = canvas.annotations[0]
     assert (first.start.x(), first.end.x()) == (20, 120)
+
+
+def test_drawing_tools_drag_the_handles_of_the_selected_annotation(qt_app):
+    canvas = _white_canvas()
+    canvas.set_tool(Tool.LINE)
+    _drag(canvas, (20, 20), (120, 20))
+    assert canvas.selected_annotation is canvas.annotations[0]  # selected once drawn
+
+    _drag(canvas, (120, 20), (120, 90))  # the end handle, with the line tool still active
+
+    assert len(canvas.annotations) == 1
+    assert canvas.annotations[0].end.y() == 90
 
 
 def _scene(width=80, height=60):
@@ -496,17 +508,18 @@ def test_text_annotation_can_be_moved_and_exports_text(qt_app):
     assert _colored_pixels(canvas.export_image(), 55, 20, 120, 60) > 0
 
 
-def test_leaving_select_tool_clears_selection(qt_app):
+def test_selection_survives_a_tool_change_and_clears_on_a_new_drawing(qt_app):
     canvas = _white_canvas()
     canvas.set_tool(Tool.RECTANGLE)
     _drag(canvas, (30, 30), (100, 90))
-    canvas.set_tool(Tool.SELECT)
-    QTest.mouseClick(canvas, Qt.MouseButton.LeftButton, pos=_at(30, 60))
-    assert canvas.selected_annotation is not None
+    rect = canvas.selected_annotation
+    assert rect is not None
 
     canvas.set_tool(Tool.PEN)
+    assert canvas.selected_annotation is rect
 
-    assert canvas.selected_annotation is None
+    _drag(canvas, (110, 20), (130, 40))  # elsewhere: a new stroke replaces the selection
+    assert canvas.selected_annotation is canvas.annotations[-1] is not rect
 
 
 def test_ellipse_annotation_hit_test_uses_outline(qt_app):
@@ -545,6 +558,7 @@ def test_apply_style_without_selection_or_change_is_a_no_op(qt_app):
     _drag(canvas, (20, 20), (120, 20))
     steps = len(canvas._undo)
     canvas.set_tool(Tool.SELECT)
+    canvas._selected = None
     assert not canvas.apply_style(width=9)  # nothing selected
 
     _select_only(canvas, (60, 20))
@@ -828,3 +842,155 @@ def test_no_source_file_asks_qt_for_the_cursors_that_crash_on_macos():
     for path in source.rglob("*.py"):
         code = "\n".join(line.split("#", 1)[0] for line in path.read_text(encoding="utf-8").splitlines())
         assert not re.search(r"\b(SizeAllCursor|WaitCursor)\b", code), path.name
+
+def test_line_is_straight_until_a_control_point_moves():
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QColor
+
+    from fshot.annotations import LineAnnotation
+    from fshot.editable_png import annotation_from_dict, annotation_to_dict
+    from fshot.settings import LineEndStyle
+
+    line = LineAnnotation(QPointF(0, 0), QPointF(90, 0), QColor("#e03131"), 3, LineEndStyle.NONE, LineEndStyle.ARROW)
+    assert not line.is_curved
+    assert line.control1 == QPointF(30, 0) and line.control2 == QPointF(60, 0)
+    assert "control1" not in annotation_to_dict(line)
+
+    line.move_by(0, 10)
+    assert line.control1 == QPointF(30, 10)
+
+    line.set_handle("control1", QPointF(30, 50))
+    assert line.is_curved
+    assert line.control2 == QPointF(60, 10)  # the other control is still on the line
+    assert line.bounds().bottom() >= 50
+
+    restored = annotation_from_dict(annotation_to_dict(line))
+    assert restored.control1 == QPointF(30, 50) and restored.control2 == QPointF(60, 10)
+    assert line.clone().control1 == QPointF(30, 50)
+
+
+def test_double_clicking_a_control_point_straightens_the_line(qt_app):
+    canvas = _white_canvas()
+    canvas.set_tool(Tool.LINE)
+    _drag(canvas, (20, 20), (110, 20))
+    line = canvas.annotations[0]
+    _drag(canvas, (50, 20), (50, 70))  # the first control point, still in line mode
+    assert line.is_curved
+    steps = len(canvas._undo)
+
+    QTest.mouseDClick(canvas, Qt.MouseButton.LeftButton, pos=_at(50, 70))
+
+    assert not line.is_curved
+    assert len(canvas._undo) == steps + 1
+    canvas.undo()
+    assert canvas.annotations[0].is_curved
+
+
+def _glue_scene(qt_app):
+    canvas = _white_canvas(200, 160)
+    canvas.set_tool(Tool.RECTANGLE)
+    _drag(canvas, (100, 40), (180, 100))
+    canvas.set_tool(Tool.LINE)
+    _drag(canvas, (20, 20), (98, 55))  # ends 2px from the rectangle's left edge, away from its handles
+    return canvas
+
+
+def test_line_end_glues_to_a_rectangle_outline_and_follows_it(qt_app):
+    canvas = _glue_scene(qt_app)
+    rect, line = canvas.annotations
+    assert line.end_link is not None and line.start_link is None
+    assert (line.end.x(), line.end.y()) == (100, 55)  # snapped onto the left edge
+
+    canvas.set_tool(Tool.SELECT)
+    _drag(canvas, (140, 40), (160, 60))  # move the rectangle by (20, 20)
+
+    assert (rect.rect.x(), rect.rect.y()) == (120, 60)
+    assert (line.end.x(), line.end.y()) == (120, 75)
+
+
+def test_glued_end_follows_a_resized_rectangle_and_survives_undo(qt_app):
+    canvas = _glue_scene(qt_app)
+    canvas.set_tool(Tool.SELECT)
+    rect = canvas.annotations[0]
+    canvas._selected = rect
+    _drag(canvas, (180, 100), (180, 160 - 1))  # drag the se handle down
+
+    line = canvas.annotations[1]
+    assert line.end.x() == 100 and line.end.y() > 55  # still on the left edge, stretched
+
+    canvas.undo()
+    line = canvas.annotations[1]
+    assert line.end_link is not None and line.end.y() == 55
+    canvas.annotations[0].move_by(10, 0)
+    canvas._refresh_links()
+    assert canvas.annotations[1].end.x() == 110  # the link still finds its rectangle
+
+
+def test_moving_or_dragging_a_line_end_unglues_it(qt_app):
+    canvas = _glue_scene(qt_app)
+    line = canvas.annotations[1]
+    canvas.set_tool(Tool.SELECT)
+    canvas._selected = line
+    _drag(canvas, (100, 55), (60, 120))  # pull the glued end away from every outline
+    assert line.end_link is None
+
+
+def test_control_key_disables_gluing(qt_app):
+    canvas = _white_canvas(200, 160)
+    canvas.set_tool(Tool.RECTANGLE)
+    _drag(canvas, (100, 40), (180, 100))
+    canvas.set_tool(Tool.LINE)
+    QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=_at(20, 20))
+    QTest.mouseMove(canvas, _at(98, 70))
+    QTest.mouseRelease(
+        canvas, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier, pos=_at(98, 70)
+    )
+    line = canvas.annotations[1]
+    assert line.end_link is None and line.end.x() == 98
+
+
+def test_line_glues_to_text_frame_and_links_survive_saving(qt_app):
+    from fshot.editable_png import annotation_from_dict, annotation_to_dict
+
+    canvas = _white_canvas(200, 160)
+    text = TextAnnotation(QPointF(100, 60), "Hi", QColor("black"), "Arial", 12)
+    canvas._items.append(text)
+    frame = text.bounds()
+    snap = canvas._snap_at(QPointF(frame.left() - 3, frame.center().y()))
+    assert snap is not None
+    assert abs(snap[0].x() - frame.left()) < 1e-6
+
+    line = LineAnnotation(QPointF(10, 10), snap[0], QColor("red"), 3, LineEndStyle.NONE, LineEndStyle.ARROW)
+    line.end_link = snap[1]
+    restored = annotation_from_dict(annotation_to_dict(line))
+    assert restored.end_link == snap[1] and restored.start_link is None
+    assert annotation_from_dict(annotation_to_dict(text)).uid == text.uid
+
+
+def test_line_end_prefers_a_handle_and_shows_it(qt_app):
+    canvas = _white_canvas(200, 160)
+    canvas.set_tool(Tool.RECTANGLE)
+    _drag(canvas, (100, 40), (180, 100))
+    rect = canvas.annotations[0]
+
+    near_corner = canvas._snap_at(QPointF(103, 43))
+    assert near_corner.at_handle and (near_corner.point.x(), near_corner.point.y()) == (100, 40)
+    assert (near_corner.link.a, near_corner.link.b) == (0, 0)
+
+    on_edge = canvas._snap_at(QPointF(120, 42))
+    assert not on_edge.at_handle  # along the edge, not at a handle
+
+    # A handle of one object beats the outline of another that is closer.
+    canvas._items.append(
+        LineAnnotation(QPointF(0, 44), QPointF(200, 44), QColor("red"), 2, LineEndStyle.NONE, LineEndStyle.NONE)
+    )
+    assert canvas._snap_at(QPointF(106, 44)).at_handle
+
+    canvas.set_tool(Tool.LINE)
+    QTest.mousePress(canvas, Qt.MouseButton.LeftButton, pos=_at(20, 90))
+    QTest.mouseMove(canvas, _at(102, 42))
+    assert canvas._end_snap is not None and canvas._end_snap.at_handle
+    canvas.grab()  # painting the handles and marks must not fail
+    QTest.mouseRelease(canvas, Qt.MouseButton.LeftButton, pos=_at(102, 42))
+    line = canvas.annotations[-1]
+    assert (line.end.x(), line.end.y()) == (100, 40) and line.end_link.uid == rect.uid

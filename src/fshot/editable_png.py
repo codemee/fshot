@@ -27,6 +27,9 @@ from PySide6.QtCore import QBuffer, QIODevice, QPointF, QRectF
 from PySide6.QtGui import QColor, QImage
 
 from fshot.annotations import (
+    SNAP_BOX,
+    SNAP_PATH,
+    AnchorLink,
     Annotation,
     LineAnnotation,
     MosaicAnnotation,
@@ -124,7 +127,26 @@ def _xywh(rect: QRectF) -> list[float]:
     return [rect.x(), rect.y(), rect.width(), rect.height()]
 
 
+def _link_to_dict(link: AnchorLink) -> dict:
+    return {"id": link.uid, "kind": link.kind, "a": link.a, "b": link.b}
+
+
+def _link_from_dict(data) -> AnchorLink | None:
+    if data is None:
+        return None
+    kind = data["kind"]
+    if kind not in (SNAP_BOX, SNAP_PATH):
+        raise ValueError("unknown link kind")
+    return AnchorLink(int(data["id"]), kind, _number(data["a"]), _number(data.get("b", 0.0)))
+
+
 def annotation_to_dict(item: Annotation) -> dict:
+    data = _annotation_fields(item)
+    data["id"] = item.uid  # lets lines refer to the objects they are glued to
+    return data
+
+
+def _annotation_fields(item: Annotation) -> dict:
     if isinstance(item, MosaicAnnotation):  # before RectAnnotation: it is a subclass
         return {"type": "mosaic", "rect": _xywh(item.rect), "block": item.block}
     if isinstance(item, RectAnnotation):
@@ -136,7 +158,7 @@ def annotation_to_dict(item: Annotation) -> dict:
             "shape": item.shape_style.value,
         }
     if isinstance(item, LineAnnotation):
-        return {
+        data = {
             "type": "line",
             "start": _xy(item.start),
             "end": _xy(item.end),
@@ -145,6 +167,14 @@ def annotation_to_dict(item: Annotation) -> dict:
             "start_style": item.start_style.value,
             "end_style": item.end_style.value,
         }
+        if item.is_curved:
+            data["control1"] = _xy(item.control1)
+            data["control2"] = _xy(item.control2)
+        if item.start_link is not None:
+            data["start_link"] = _link_to_dict(item.start_link)
+        if item.end_link is not None:
+            data["end_link"] = _link_to_dict(item.end_link)
+        return data
     if isinstance(item, PenAnnotation):
         return {
             "type": "pen",
@@ -165,6 +195,13 @@ def annotation_to_dict(item: Annotation) -> dict:
 
 
 def annotation_from_dict(data: dict) -> Annotation:
+    item = _annotation_from_fields(data)
+    if "id" in data:
+        item.adopt_uid(int(data["id"]))
+    return item
+
+
+def _annotation_from_fields(data: dict) -> Annotation:
     kind = data["type"]
     if kind == "line":
         return LineAnnotation(
@@ -174,6 +211,10 @@ def annotation_from_dict(data: dict) -> Annotation:
             _number(data["width"]),
             LineEndStyle(data["start_style"]),
             LineEndStyle(data["end_style"]),
+            _point(data["control1"]) if "control1" in data else None,
+            _point(data["control2"]) if "control2" in data else None,
+            _link_from_dict(data.get("start_link")),
+            _link_from_dict(data.get("end_link")),
         )
     if kind == "rect":
         return RectAnnotation(

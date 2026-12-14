@@ -163,13 +163,17 @@ macOS 的關閉與數字選頁使用 <kbd>⌘</kbd> 組合鍵，上一頁／下�
 
 線條、矩形／橢圓形、自由畫筆、文字與馬賽克畫下後都是獨立的物件，不會立刻燒進圖片；存檔、複製時才與圖片合成。在同一個頁籤中，存檔後仍可繼續修改。
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/dark/select.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/select.png"><img src="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/select.png" width="28" height="28" alt="選取"></picture> 先切換到「選取」工具（<kbd>Alt</kbd>+<kbd>E</kbd>），再操作：
+畫完的物件會自動被選取，顯示控制點；不必切換工具，直接拖曳控制點就能調整。要點選或移動舊的標註，請切換到「選取」工具。
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/dark/select.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/select.png"><img src="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/select.png" width="28" height="28" alt="選取"></picture> 切換到「選取」工具（<kbd>Alt</kbd>+<kbd>E</kbd>）後，可以選取、移動任何標註；任何工具都能操作目前選取物件的控制點：
 
 | 想做的事 | 操作 |
 | --- | --- |
-| 選取標註 | 點一下標註；點空白處或按 <kbd>Esc</kbd> 取消選取 |
+| 選取標註 | 畫完自動選取；或用選取工具點一下標註。按 <kbd>Esc</kbd> 取消選取（用選取工具點空白處也可以） |
 | 移動 | 滑鼠移到標註上會變成張開的手，按住拖曳時變成握住的手 |
 | 調整長度或大小 | 拖曳線條端點，或矩形／橢圓形、馬賽克的控制點 |
+| 把直線拉成曲線 | 直線其實是貝茲曲線，線上 1/3 與 2/3 處各有一個控制點，拖曳即可彎曲；雙擊控制點讓它回到線上，兩個都回去就是直線 |
+| 把線端黏到其他物件 | 畫線或拖曳線端靠近矩形、橢圓、文字外框、直線、筆跡時，會吸附並顯示該物件的控制點；吸到控制點會變橘色。之後移動或縮放該物件，線端會跟著走。按住 <kbd>Ctrl</kbd> 暫停吸附，按住 <kbd>Shift</kbd> 做水平／垂直時不吸附；拖離線端或移動整條線會解除黏附 |
 | 改線寬、顏色 | 選取後開啟「線寬與顏色」面板調整，只影響被選取的標註；馬賽克沒有顏色，線寬控制的是色塊大小 |
 | 改文字內容、字型、大小 | 用選取工具雙擊文字，在文字對話框修改（<kbd>Enter</kbd>／<kbd>F2</kbd> 保留給頁籤重新命名） |
 | 刪除 | 選取後按 <kbd>Delete</kbd> 或 <kbd>Backspace</kbd> |
