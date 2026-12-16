@@ -127,8 +127,9 @@ class WindowsHotkeyFilter(QAbstractNativeEventFilter):
                 ord(combination.letter),
             )
             if not ok:
+                error = ctypes.WinError()
                 self.unregister()
-                raise ctypes.WinError()
+                raise OSError(f"{combination.display()}: {error}") from error
             self.registered_ids.append(hotkey_id)
 
     def unregister(self) -> None:
@@ -209,6 +210,7 @@ class FShotApplication(QObject):
         self.tray = self._build_tray()
         self.language_manager.changed.connect(self._language_changed)
         self._hotkey_handles: list[object] = []
+        self._hotkey_error = ""
         self._native_hotkey_filter: WindowsHotkeyFilter | None = None
         self._mac_hotkey_listener = None
         self._capture_in_progress = False
@@ -795,6 +797,7 @@ class FShotApplication(QObject):
 
     def _register_hotkeys(self, bindings=None, show_warning: bool = True) -> bool:
         bindings = bindings or self.hotkeys
+        self._hotkey_error = ""
         if sys.platform == "win32":
             try:
                 self._native_hotkey_filter = WindowsHotkeyFilter(None, self.bridge, bindings)
@@ -803,6 +806,7 @@ class FShotApplication(QObject):
                 return True
             except Exception as exc:
                 self._native_hotkey_filter = None
+                self._hotkey_error = str(exc)
                 if show_warning:
                     MessageDialog.warning(self.window, "FShot", f"Native global hotkeys unavailable: {exc}")
                 return False
@@ -892,7 +896,10 @@ class FShotApplication(QObject):
         previous = self.hotkeys
         self._unregister_hotkeys()
         if not self._register_hotkeys(bindings, show_warning=False):
+            detail = self._hotkey_error
             self._register_hotkeys(previous, show_warning=False)
+            if detail:
+                return False, f"{self.language_manager.text('hotkey_registration_failed')}\n{detail}"
             return False, self.language_manager.text("hotkey_registration_failed")
         self.hotkeys = dict(bindings)
         self.hotkey_store.save(self.hotkeys)

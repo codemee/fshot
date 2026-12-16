@@ -147,7 +147,7 @@
 
 - `hotkeys.py`
   - 定義四種截圖方式及重複擷取動作的可設定組合鍵、格式驗證與 `QSettings` 持久化。
-  - UI 只編輯暫存副本；Windows 透過 `RegisterHotKey` 探測衝突，確認成功後才替換目前註冊。
+  - UI 只編輯暫存副本；Windows 透過 `RegisterHotKey` 探測衝突，確認成功後才替換目前註冊。註冊失敗時，訊息會標明是哪一組快捷鍵；Windows 無法得知佔用者是哪個程式，因為 `RegisterHotKey` 只回傳錯誤碼 1409，且部分程式（例如 Dia 瀏覽器）不使用系統熱鍵表。
 
 - `theme.py`
   - 管理跟隨系統、淺色與深色三種模式，透過 `QSettings` 持久化，並在系統配色變更時即時套用。
