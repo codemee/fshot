@@ -101,6 +101,7 @@ The leading editor-tool group can also rotate the current image 90° clockwise o
 - <kbd>Alt</kbd>+<kbd>D</kbd>: Measure pixels
 - <kbd>Alt</kbd>+<kbd>T</kbd>: Text
 - <kbd>Alt</kbd>+<kbd>M</kbd>: Mosaic
+- <kbd>Alt</kbd>+<kbd>J</kbd>: Cut and join
 - <kbd>Alt</kbd>+<kbd>C</kbd>: Rotate clockwise 90°
 - <kbd>Alt</kbd>+<kbd>S</kbd>: Scale image down
 - <kbd>Alt</kbd>+<kbd>H</kbd>: Flip horizontally
@@ -163,12 +164,37 @@ Text dialog:
 
 Good to know:
 
-- Rotating, flipping, downscaling, and cropping carry the annotations along with the image. They stay individually editable, and one Undo restores both the image and the annotations:
+- Rotating, flipping, downscaling, cropping, and cut and join carry the annotations along with the image. They stay individually editable, and one Undo restores both the image and the annotations:
   - Text stays upright and is never mirrored; only its position follows (its center is mapped).
   - Downscaling also scales line widths, text sizes, and mosaic block sizes proportionally; text never goes below 6 pt.
   - Cropping deletes annotations that fall completely outside the crop (Undo brings them back) and keeps partly visible ones, whose overflow is cut off when saved.
 - Saving as a plain PNG, JPG, or another format writes the flattened picture, so reopening it does not bring the annotations back. To keep editing later, save as `.fshot.png` (next section).
 - A moved mosaic re-samples the base image, so it hides whatever is under its new position.
+
+## Cut and join: remove a strip from the middle
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/dark/splice.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/splice.png"><img src="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/splice.png" width="28" height="28" alt="Cut and join"></picture> Choose **Cut and join** (<kbd>Alt</kbd>+<kbd>J</kbd>) and drag across the picture to select a horizontal or vertical strip. Releasing the mouse removes it and joins the two sides. Handy for dropping an unimportant stretch from the middle of a screenshot.
+
+| To… | Do this |
+| --- | --- |
+| Remove a vertical strip | Drag sideways; the range to be removed is shown as a red dashed rectangle |
+| Remove a horizontal strip | Drag up or down; the longer direction of the drag decides which |
+| Back out | A drag shorter than 3 screen pixels is ignored; the picture does not change before you release |
+| Undo | <kbd>Ctrl</kbd>+<kbd>Z</kbd> |
+
+The dropdown arrow beside the button sets the seam:
+
+| Option | Range | Default |
+| --- | --- | --- |
+| Gap width | 0–200 px | 12 px |
+| Draw two parallel wavy lines in the gap | On/off | Off |
+| Wave amplitude | 0–100% (of the largest amplitude that fits the gap) | 85% |
+| Wave color | Any | Dark gray |
+| Restore defaults | Resets all of the above | |
+
+- A strip that touches the edge of the picture leaves no gap, which just trims that side. A gap under 3 px is too narrow for wavy lines, so the amplitude and color are grayed out.
+- Annotations move with the picture. Those spanning the removed strip are shortened; those wholly inside it are deleted (Undo brings them back).
+- These options are not kept after you close the program.
 
 ## Saving editable files (.fshot.png)
 
@@ -177,18 +203,20 @@ When saving you can choose whether the annotations go into the file too, so they
 | Save type | File name | Contents | Good for |
 | --- | --- | --- | --- |
 | PNG Image | `shot.png` | The flattened picture only | Sharing, pasting into documents |
-| FShot editable PNG (includes the original image) | `shot.fshot.png` | The flattened picture plus the un-annotated original and every annotation object | Continuing to edit yourself |
+| FShot editable PNG (includes the original image) | `shot.fshot.png` | The flattened picture plus the un-annotated original, every annotation object, and the picture edits you can step back over | Continuing to edit yourself |
 | JPEG Image | `shot.jpg` | The flattened picture only | Smaller files |
 
 - **How**: in Save As, choose the “FShot editable PNG” file type, or simply type a name ending in `.fshot.png`. Drag a `.fshot.png` into FShot to keep editing. FShot remembers your last choice; the default is a plain PNG.
 - **Other software**: a `.fshot.png` is an ordinary PNG. Any viewer, browser, or document editor opens it and shows the flattened picture; only FShot reads the extra data.
-- **File size**: the file holds a second copy of the picture, so it is roughly twice the size of a plain PNG.
+- **File size**: the file holds a second copy of the picture, so it is roughly twice the size of a plain PNG; each kept picture edit (next item) adds one more copy.
+- **Undo history**: edits that change the picture (rotate, flip, downscale, crop, cut and join) are saved with the annotations as they were, so after reopening you can still step back with <kbd>Ctrl</kbd>+<kbd>Z</kbd>. The latest 5 picture edits (and the annotation changes after them) are kept; older ones are not, and a file whose picture was never edited holds no history.
+- **Older FShot**: a file with undo history needs 0.1.31 or later to restore its annotations; older versions open it as a plain picture. Files without history work in both old and new versions.
 - **Save rules**: `Ctrl+S` writes back the same type, decided by the file name. A file opened as a plain PNG is never quietly turned into a `.fshot.png`; use Save As to change the type.
 - **Renaming**: renaming a tab always keeps `.fshot`, so a bare new name cannot turn it into an ordinary file name.
 - **Changed by another program**: if the picture is modified outside FShot (for example re-saved from a photo editor), the embedded annotations no longer match. FShot then opens it as a plain picture instead of covering it with stale annotations.
 - **Copy and drag**: copying to the clipboard always gives the flattened picture only, without the original or annotations.
 
-Privacy note: a `.fshot.png` contains the **original image without annotations**, including whatever your mosaics hide, and anyone who receives the file can extract it. Save a plain PNG before sharing. When the picture has a mosaic, FShot warns you every time you save as `.fshot.png`. Some sites and messengers rename files, so the name is a reminder, not a safeguard.
+Privacy note: a `.fshot.png` contains the **original image without annotations**, including whatever your mosaics hide and the parts that cropping or cut and join removed (kept in the undo history), and anyone who receives the file can extract it. Save a plain PNG before sharing. When the picture has a mosaic, FShot warns you every time you save as `.fshot.png`. Some sites and messengers rename files, so the name is a reminder, not a safeguard.
 
 ## Split panes
 

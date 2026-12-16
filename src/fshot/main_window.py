@@ -28,7 +28,6 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QAbstractButton,
     QApplication,
-    QCheckBox,
     QColorDialog,
     QComboBox,
     QFileDialog,
@@ -65,7 +64,8 @@ from fshot.annotations import MosaicAnnotation
 from fshot.dialogs import MessageDialog
 from fshot.canvas import CANVAS_PADDING, ImageCanvas
 from fshot.document import ShotDocument, make_tab_title
-from fshot.widgets import ArrowSpinBox
+from fshot.splice import MAX_GAP
+from fshot.widgets import ArrowSpinBox, CheckBox
 from fshot.icons import camera_icon, line_combination_icon, tool_icon
 from fshot.hotkeys import HOTKEY_ACTIONS, HotkeyAction, HotkeyCombination, default_hotkeys
 from fshot.i18n import LanguageManager, LanguageMode, literal_text
@@ -696,10 +696,11 @@ class EditorWindow(QMainWindow):
         path: Path | None = None,
         dirty: bool = True,
         annotations: list | None = None,
+        history: list | None = None,
     ) -> None:
         canvas = ImageCanvas(qimage, self.settings)
-        if annotations:
-            canvas.set_annotations(annotations)
+        if annotations or history:
+            canvas.set_annotations(annotations or [], history)
         canvas.set_tool(self.active_tool)
         canvas.changed.connect(self._mark_current_dirty)
         canvas.zoomChanged.connect(self._update_zoom_display)
@@ -761,13 +762,14 @@ class EditorWindow(QMainWindow):
     def _open_image_path(self, path: Path, title: str, remember_path: bool = False) -> bool:
         source = path
         annotations = None
+        history = None
         try:
             if path.suffix.lower() == ".png":
                 data = path.read_bytes()
-                restored = editable_png.read(data)
+                restored = editable_png.load(data)
                 if restored is not None:
-                    # A .fshot.png: continue from the original picture and its objects.
-                    qimage, annotations = restored
+                    # A .fshot.png: continue from the original picture, its objects and undo steps.
+                    qimage, annotations, history = restored
                 source = io.BytesIO(data)
             if annotations is None:
                 with Image.open(source) as image:
@@ -781,6 +783,7 @@ class EditorWindow(QMainWindow):
             path=path if remember_path else None,
             dirty=not remember_path,
             annotations=annotations,
+            history=history,
         )
         return True
 
@@ -1095,6 +1098,7 @@ class EditorWindow(QMainWindow):
         self.measure_action = self._tool_action("Measure pixels", "Alt+D", Tool.MEASURE, "measure")
         self.text_action = self._tool_action("Text", "Alt+T", Tool.TEXT, "text")
         self.mosaic_action = self._tool_action("Mosaic", "Alt+M", Tool.MOSAIC, "mosaic")
+        self.splice_action = self._tool_action("Cut and join", "Alt+J", Tool.SPLICE, "splice")
         for action in [
             self.select_action,
             self.pen_action,
@@ -1103,6 +1107,7 @@ class EditorWindow(QMainWindow):
             self.measure_action,
             self.text_action,
             self.mosaic_action,
+            self.splice_action,
         ]:
             self.tool_group.addAction(action)
             if action is self.line_action:
@@ -1158,6 +1163,30 @@ class EditorWindow(QMainWindow):
                 self.shape_tool_group.setFixedSize(TOOLBAR_BUTTON_SIZE.width() + TOOLBAR_DROPDOWN_SIZE.width(), TOOLBAR_BUTTON_SIZE.height())
                 toolbar.addWidget(self.shape_tool_group)
                 self.rect_action.toggled.connect(self._sync_shape_group)
+            elif action is self.splice_action:
+                self.splice_menu = QMenu(self)
+                self.splice_menu.setObjectName("spliceMenu")
+                # Rebuilt each time it opens so it shows the current values and language.
+                self.splice_menu.aboutToShow.connect(self._populate_splice_menu)
+                self.splice_tool_group = QWidget()
+                layout = QHBoxLayout(self.splice_tool_group)
+                layout.setContentsMargins(0, 0, 0, 0)
+                layout.setSpacing(0)
+                self.splice_button = QToolButton()
+                self.splice_button.setProperty("lineToolMain", True)
+                self.splice_button.setDefaultAction(self.splice_action)
+                self.splice_dropdown = QToolButton()
+                self.splice_dropdown.setProperty("lineToolDropdown", True)
+                self.splice_dropdown.setArrowType(Qt.ArrowType.DownArrow)
+                self.splice_dropdown.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+                self.splice_dropdown.setMenu(self.splice_menu)
+                self.splice_button.setFixedSize(TOOLBAR_BUTTON_SIZE)
+                self.splice_dropdown.setFixedSize(TOOLBAR_DROPDOWN_SIZE)
+                layout.addWidget(self.splice_button)
+                layout.addWidget(self.splice_dropdown)
+                self.splice_tool_group.setFixedSize(TOOLBAR_BUTTON_SIZE.width() + TOOLBAR_DROPDOWN_SIZE.width(), TOOLBAR_BUTTON_SIZE.height())
+                toolbar.addWidget(self.splice_tool_group)
+                self.splice_action.toggled.connect(self._sync_splice_group)
             else:
                 toolbar.addAction(action)
         self.pen_action.setChecked(True)
@@ -1429,6 +1458,96 @@ class EditorWindow(QMainWindow):
         self.shape_dropdown.setProperty("lineSelected", checked)
         self.shape_dropdown.style().unpolish(self.shape_dropdown)
         self.shape_dropdown.style().polish(self.shape_dropdown)
+
+    def _sync_splice_group(self, checked: bool) -> None:
+        self.splice_dropdown.setProperty("lineSelected", checked)
+        self.splice_dropdown.style().unpolish(self.splice_dropdown)
+        self.splice_dropdown.style().polish(self.splice_dropdown)
+
+    def _populate_splice_menu(self) -> None:
+        """Fill the "cut and join" options; every change applies to the next cut at once."""
+        options = self.settings
+        menu = self.splice_menu
+        menu.clear()
+        panel = QWidget(menu)
+        panel.setObjectName("splicePanel")
+        layout = QGridLayout(panel)
+        layout.setContentsMargins(12, 10, 12, 10)
+        layout.setHorizontalSpacing(10)
+        layout.setVerticalSpacing(8)
+
+        gap = ArrowSpinBox()
+        gap.setRange(0, MAX_GAP)
+        gap.setSuffix(" px")
+        gap.setMinimumWidth(110)
+        gap.setValue(options.splice_gap)
+        wave = CheckBox(self._tr("splice_wave"))
+        wave.setChecked(options.splice_wave)
+        amplitude_label = QLabel(self._tr("splice_amplitude"))
+        amplitude = ArrowSpinBox()
+        amplitude.setRange(0, 100)
+        amplitude.setSuffix(" %")
+        amplitude.setMinimumWidth(110)
+        amplitude.setValue(options.splice_wave_amplitude)
+        color_label = QLabel(self._tr("splice_color"))
+        color_button = QPushButton()
+        color_button.setAutoDefault(False)
+        reset_button = QPushButton(self._tr("splice_reset"))
+        reset_button.setAutoDefault(False)
+
+        def show_color() -> None:
+            swatch = QPixmap(16, 16)
+            swatch.fill(options.splice_wave_color)
+            color_button.setIcon(QIcon(swatch))
+            color_button.setText(options.splice_wave_color.name().upper())
+
+        def update_enabled() -> None:
+            # Lines only fit in a gap of a few pixels.
+            usable = wave.isChecked() and gap.value() >= 3
+            for widget in (amplitude_label, amplitude, color_label, color_button):
+                widget.setEnabled(usable)
+
+        def set_gap(value: int) -> None:
+            options.splice_gap = value
+            update_enabled()
+
+        def set_wave(checked: bool) -> None:
+            options.splice_wave = checked
+            update_enabled()
+
+        def choose_color() -> None:
+            color = QColorDialog.getColor(options.splice_wave_color, self, self._tr("splice_color_dialog"))
+            if color.isValid():
+                options.splice_wave_color = color
+                show_color()
+
+        def reset() -> None:
+            options.reset_splice()
+            gap.setValue(options.splice_gap)
+            wave.setChecked(options.splice_wave)
+            amplitude.setValue(options.splice_wave_amplitude)
+            show_color()
+            update_enabled()
+
+        gap.valueChanged.connect(set_gap)
+        wave.toggled.connect(set_wave)
+        amplitude.valueChanged.connect(lambda value: setattr(options, "splice_wave_amplitude", value))
+        color_button.clicked.connect(choose_color)
+        reset_button.clicked.connect(reset)
+        layout.addWidget(QLabel(self._tr("splice_gap")), 0, 0)
+        layout.addWidget(gap, 0, 1)
+        layout.addWidget(wave, 1, 0, 1, 2)
+        layout.addWidget(amplitude_label, 2, 0)
+        layout.addWidget(amplitude, 2, 1)
+        layout.addWidget(color_label, 3, 0)
+        layout.addWidget(color_button, 3, 1)
+        layout.addWidget(reset_button, 4, 0, 1, 2)
+        show_color()
+        update_enabled()
+
+        action = QWidgetAction(menu)
+        action.setDefaultWidget(panel)
+        menu.addAction(action)
 
     def _refresh_shape_menu(self) -> None:
         for shape, action in self.shape_actions.items():
@@ -1768,9 +1887,9 @@ class EditorWindow(QMainWindow):
         }
         for row, mode in enumerate(HOTKEY_ACTIONS, start=1):
             combination = self.hotkey_bindings[mode]
-            ctrl = QCheckBox()
-            shift = QCheckBox()
-            alt = QCheckBox()
+            ctrl = CheckBox()
+            shift = CheckBox()
+            alt = CheckBox()
             letter = QComboBox()
             ctrl.setObjectName(f"{mode.value}Ctrl")
             shift.setObjectName(f"{mode.value}Shift")
@@ -2032,7 +2151,7 @@ class EditorWindow(QMainWindow):
         canvas = doc.image
         suffix = path.suffix.lower()
         image = canvas.export_image()
-        if editable_png.is_editable_path(path) and canvas.annotations:
+        if editable_png.is_editable_path(path) and (canvas.annotations or canvas.has_picture_history):
             if not self._confirm_editable_save(canvas):
                 return False
             if not self._write_editable_png(canvas, image, path):
@@ -2075,7 +2194,7 @@ class EditorWindow(QMainWindow):
     def _write_editable_png(self, canvas: ImageCanvas, flattened, path: Path) -> bool:
         temporary = path.with_name(path.name + ".tmp")
         try:
-            data = editable_png.build(canvas.image, flattened, canvas.annotations)
+            data = editable_png.build(canvas.image, flattened, canvas.annotations, canvas.history)
             temporary.write_bytes(data)
             os.replace(temporary, path)
         except (OSError, ValueError):
@@ -2307,10 +2426,12 @@ class EditorWindow(QMainWindow):
             self.measure_action,
             self.text_action,
             self.mosaic_action,
+            self.splice_action,
         ]:
             action.setEnabled(has_doc)
         self.line_end_button.setEnabled(has_doc)
         self.shape_dropdown.setEnabled(has_doc)
+        self.splice_dropdown.setEnabled(has_doc)
         self.style_action.setEnabled(has_doc)
         self.rotate_action.setEnabled(has_doc)
         self.flip_horizontal_action.setEnabled(has_doc)
@@ -2401,6 +2522,7 @@ class EditorWindow(QMainWindow):
             (self.measure_action, "measure"),
             (self.text_action, "text"),
             (self.mosaic_action, "mosaic"),
+            (self.splice_action, "splice"),
             (self.style_action, "line_color"),
             (self.undo_action, "undo"),
             (self.rotate_action, "rotate_clockwise"),
@@ -2432,6 +2554,7 @@ class EditorWindow(QMainWindow):
             action.setToolTip(self._tooltip_with_shortcuts(label, action))
         self.line_action.setToolTip(self._tooltip_with_shortcuts(self._tr("line"), self.line_action) + "\n" + self._tr("line_shift_hint"))
         self.line_end_button.setToolTip(self._tr("line_end_settings"))
+        self.splice_dropdown.setToolTip(self._tr("splice_settings"))
         if self.screen_mode_dropdown is not None:
             self.screen_mode_dropdown.setToolTip(self._tr("virtual_repaint_wait"))
             self.screen_settings_menu.setTitle(self._tr("virtual_repaint_wait"))
@@ -2498,6 +2621,7 @@ class EditorWindow(QMainWindow):
             (self.measure_action, "measure"),
             (self.text_action, "text"),
             (self.mosaic_action, "mosaic"),
+            (self.splice_action, "splice"),
             (self.undo_action, "undo"),
             (self.rotate_action, "rotate_clockwise"),
             (self.flip_horizontal_action, "flip_horizontal"),

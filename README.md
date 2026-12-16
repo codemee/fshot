@@ -76,6 +76,7 @@ macOS 的工具列整合於視窗標題列，保留原生紅黃綠按鈕；拖�
 | <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/dark/measure.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/measure.png"><img src="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/measure.png" width="28" height="28" alt="丈量像素"></picture> | 丈量像素 | 拖曳顯示橫向、縱向像素差；放開保留讀值，重新丈量或切換工具時清除。讀值不寫入圖片。<kbd>Alt</kbd>+<kbd>D</kbd> |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/dark/text.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/text.png"><img src="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/text.png" width="28" height="28" alt="文字"></picture> | 文字 | 點一下圖片，在對話框輸入文字（可多行）、選擇字型與大小後加入。<kbd>Alt</kbd>+<kbd>T</kbd> |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/dark/mosaic.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/mosaic.png"><img src="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/mosaic.png" width="28" height="28" alt="馬賽克"></picture> | 馬賽克 | 拖曳選取範圍，以馬賽克遮蔽內容。<kbd>Alt</kbd>+<kbd>M</kbd> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/dark/splice.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/splice.png"><img src="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/splice.png" width="28" height="28" alt="裁剪接合"></picture> | 裁剪接合 | 拖曳選取一條橫條或直條，放開就把它移除並把兩側接起來；按鈕右側下拉箭頭可設定留白寬度與波浪線，詳見下方「裁剪接合」。<kbd>Alt</kbd>+<kbd>J</kbd> |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/dark/rotate_clockwise.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/rotate_clockwise.png"><img src="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/rotate_clockwise.png" width="28" height="28" alt="順時針旋轉"></picture> | 順時針旋轉 | 將圖片順時針旋轉 90°。<kbd>Alt</kbd>+<kbd>C</kbd> |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/dark/flip_horizontal.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/flip_horizontal.png"><img src="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/flip_horizontal.png" width="28" height="28" alt="水平鏡射"></picture> | 水平鏡射 | 將圖片左右翻轉。<kbd>Alt</kbd>+<kbd>H</kbd> |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/dark/flip_vertical.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/flip_vertical.png"><img src="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/flip_vertical.png" width="28" height="28" alt="垂直鏡射"></picture> | 垂直鏡射 | 將圖片上下翻轉。<kbd>Alt</kbd>+<kbd>V</kbd> |
@@ -127,6 +128,7 @@ macOS 使用相同的 <kbd>Ctrl</kbd>+<kbd>Shift</kbd> 字母組合。獨立 App
 - <kbd>Alt</kbd>+<kbd>D</kbd>: 丈量像素
 - <kbd>Alt</kbd>+<kbd>T</kbd>: 文字
 - <kbd>Alt</kbd>+<kbd>M</kbd>: 馬賽克
+- <kbd>Alt</kbd>+<kbd>J</kbd>: 裁剪接合
 - <kbd>Alt</kbd>+<kbd>C</kbd>: 順時針旋轉 90°
 - <kbd>Alt</kbd>+<kbd>S</kbd>: 依比例縮小圖片
 - <kbd>Alt</kbd>+<kbd>H</kbd>: 水平鏡射
@@ -187,12 +189,37 @@ macOS 的關閉與數字選頁使用 <kbd>⌘</kbd> 組合鍵，上一頁／下�
 
 注意事項：
 
-- 旋轉、鏡射、縮小圖片與裁切時，標註會跟著圖片一起變換，仍可個別編輯，一次復原會同時還原圖片與標註：
+- 旋轉、鏡射、縮小圖片、裁切與裁剪接合時，標註會跟著圖片一起變換，仍可個別編輯，一次復原會同時還原圖片與標註：
   - 文字保持直立、不會鏡射，只有位置跟著移動（以文字框中心對應）。
   - 縮小圖片時，線寬、文字大小與馬賽克色塊也按比例縮小；文字不會小於 6 點。
   - 裁切時，完全落在裁切範圍外的標註會被刪除（復原可找回），只有一部分在範圍內的會保留，超出的部分存檔時被裁掉。
 - 存成一般 PNG、JPG 等格式時，檔案是合成後的平面影像，重新開啟時標註不會還原。要之後繼續編輯，請存成 `.fshot.png`（見下節）。
 - 馬賽克移動後會重新對底圖取樣，所以移到哪裡就遮住哪裡。
+
+## 裁剪接合：移除中間一段
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/dark/splice.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/splice.png"><img src="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/splice.png" width="28" height="28" alt="裁剪接合"></picture> 選擇「裁剪接合」（<kbd>Alt</kbd>+<kbd>J</kbd>），在圖上拖曳選一條橫條或直條，放開滑鼠就把它移除，兩側接在一起。適合拿掉畫面中不重要的中間部分。
+
+| 想做的事 | 操作 |
+| --- | --- |
+| 移除直條 | 左右拖曳；將被移除的範圍以紅色虛線矩形標示 |
+| 移除橫條 | 上下拖曳；以拖曳距離較長的方向決定是直條還是橫條 |
+| 放棄 | 拖曳距離小於 3 個螢幕像素會忽略；放開前圖片不會改動 |
+| 復原 | <kbd>Ctrl</kbd>+<kbd>Z</kbd> |
+
+按鈕右側的下拉箭頭可以設定接縫：
+
+| 選項 | 範圍 | 預設 |
+| --- | --- | --- |
+| 留白寬度 | 0–200 px | 12 px |
+| 在接合處畫兩條平行波浪線 | 開／關 | 關 |
+| 波浪幅度 | 0–100%（相對於縫隙可容納的最大幅度） | 85% |
+| 波浪線顏色 | 自選 | 深灰 |
+| 回復預設設定 | 一次還原以上選項 | |
+
+- 移除範圍貼著圖片邊緣時不留縫，等於裁掉一側；縫隙小於 3 px 時畫不出波浪線，幅度與顏色會變灰。
+- 標註跟著圖片移動；跨過移除範圍的標註會縮短，完全落在範圍內的標註會被刪除（復原可找回）。
+- 這些選項不會在關閉程式後保留。
 
 ## 儲存成可再編輯的檔案（.fshot.png）
 
@@ -201,18 +228,20 @@ macOS 的關閉與數字選頁使用 <kbd>⌘</kbd> 組合鍵，上一頁／下�
 | 存檔類型 | 檔名 | 檔案內容 | 適合 |
 | --- | --- | --- | --- |
 | PNG Image | `shot.png` | 只有合成後的圖片 | 分享、貼進文件 |
-| FShot 可編輯 PNG（含原圖） | `shot.fshot.png` | 合成後的圖片，加上沒有標註的原圖與所有標註物件 | 自己之後繼續修改 |
+| FShot 可編輯 PNG（含原圖） | `shot.fshot.png` | 合成後的圖片，加上沒有標註的原圖、所有標註物件，以及可退回的圖片編輯步驟 | 自己之後繼續修改 |
 | JPEG Image | `shot.jpg` | 只有合成後的圖片 | 需要較小的檔案 |
 
 - **用法**：另存新檔時，在檔案類型選「FShot 可編輯 PNG」；也可以直接把檔名打成 `xxx.fshot.png`。把 `.fshot.png` 拖進 FShot 就能繼續編輯。FShot 會記住你上次選的類型，預設是一般 PNG。
 - **其他軟體**：`.fshot.png` 就是一般 PNG，任何看圖軟體、瀏覽器、文件編輯器都能開啟，看到的是合成後的圖片；多出來的資料只有 FShot 讀取。
-- **檔案大小**：因為多存了一份原圖，檔案大約是一般 PNG 的兩倍。
+- **檔案大小**：因為多存了一份原圖，檔案大約是一般 PNG 的兩倍；保留的圖片編輯步驟（見下一項）每步再多一份圖片。
+- **復原紀錄**：旋轉、鏡射、縮小、裁切與裁剪接合這些會改變圖片的步驟，連同當時的標註一起存進檔案，重新開啟後仍可用 <kbd>Ctrl</kbd>+<kbd>Z</kbd> 逐步退回。最多保存最近 5 步圖片編輯（以及它們之後的標註操作），更早的不保存；沒有做過圖片編輯的檔案不含復原紀錄。
+- **舊版 FShot**：含復原紀錄的檔案要 0.1.31 以上才能還原標註，舊版會當成一般圖片開啟；沒有復原紀錄的檔案新舊版都能編輯。
 - **存檔規則**：`Ctrl+S` 依檔名存回原本的類型；從一般 PNG 開啟的檔案不會被悄悄改成 `.fshot.png`。想換類型請用另存新檔。
 - **重新命名**：頁籤重新命名時會自動保留 `.fshot`，不會因為少打而變成一般檔名。
 - **被其他程式修改過**：如果圖片在 FShot 以外被修改（例如用修圖軟體再存一次），內嵌的標註已不吻合，FShot 會當成一般圖片開啟，不會把舊標註蓋上去。
 - **複製與拖曳**：複製到剪貼簿一律只有合成後的圖片，不含原圖或標註。
 
-隱私提醒：`.fshot.png` 內含**沒有標註的原圖**，包含被馬賽克遮住的內容，取得檔案的人可以取出。分享前請改存一般 PNG。存成 `.fshot.png` 時如果圖片有馬賽克，FShot 每次都會提醒一次。部分網站與通訊軟體會改掉檔名，所以檔名只是提醒，不是保護。
+隱私提醒：`.fshot.png` 內含**沒有標註的原圖**，包含被馬賽克遮住的內容，以及復原紀錄中被裁切、接合移除的部分，取得檔案的人可以取出。分享前請改存一般 PNG。存成 `.fshot.png` 時如果圖片有馬賽克，FShot 每次都會提醒一次。部分網站與通訊軟體會改掉檔名，所以檔名只是提醒，不是保護。
 
 ## 分割窗格
 

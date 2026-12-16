@@ -1,10 +1,12 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 import math
 
 from PySide6.QtGui import QColor, QGuiApplication
+
+from fshot.splice import SPLICE_GAP, SPLICE_WAVE, SPLICE_WAVE_AMPLITUDE, SPLICE_WAVE_COLOR
 
 
 class CaptureMode(str, Enum):
@@ -22,6 +24,7 @@ class Tool(str, Enum):
     MEASURE = "measure"
     TEXT = "text"
     MOSAIC = "mosaic"
+    SPLICE = "splice"
 
 
 class ShapeStyle(str, Enum):
@@ -61,6 +64,17 @@ class DrawingSettings:
     line_end_style: LineEndStyle = LineEndStyle.ARROW
     font_family: str = "Segoe UI"
     font_size: int = 24
+    # How "cut and join" leaves the seam; see fshot.splice.
+    splice_gap: int = SPLICE_GAP
+    splice_wave: bool = SPLICE_WAVE
+    splice_wave_amplitude: int = SPLICE_WAVE_AMPLITUDE
+    splice_wave_color: QColor = field(default_factory=lambda: QColor(SPLICE_WAVE_COLOR))
+
+    def reset_splice(self) -> None:
+        self.splice_gap = SPLICE_GAP
+        self.splice_wave = SPLICE_WAVE
+        self.splice_wave_amplitude = SPLICE_WAVE_AMPLITUDE
+        self.splice_wave_color = QColor(SPLICE_WAVE_COLOR)
 
     @classmethod
     def default(cls) -> "DrawingSettings":

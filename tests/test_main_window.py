@@ -832,3 +832,36 @@ def test_no_two_toolbar_actions_share_a_shortcut(qt_app):
     finally:
         window.hide()
         window.deleteLater()
+
+def test_splice_options_panel_edits_the_settings_and_can_be_reset(qt_app):
+    from PySide6.QtWidgets import QCheckBox, QPushButton
+
+    from fshot.main_window import EditorWindow
+    from fshot.widgets import ArrowSpinBox
+
+    window = EditorWindow()
+    window._populate_splice_menu()
+    panel = window.splice_menu.actions()[0].defaultWidget()
+    gap = panel.findChildren(ArrowSpinBox)[0]
+    wave = panel.findChild(QCheckBox)
+    amplitude = panel.findChildren(ArrowSpinBox)[1]
+
+    assert not amplitude.isEnabled()  # the lines are off, so their size is moot
+
+    gap.setValue(40)
+    wave.setChecked(True)
+
+    assert window.settings.splice_gap == 40
+    assert window.settings.splice_wave is True
+    assert amplitude.isEnabled()
+
+    gap.setValue(2)  # too narrow for lines
+
+    assert not amplitude.isEnabled()
+
+    reset = [button for button in panel.findChildren(QPushButton) if button.text() == window._tr("splice_reset")][0]
+    reset.click()
+
+    assert (window.settings.splice_gap, window.settings.splice_wave) == (12, False)
+    assert gap.value() == 12
+    assert not wave.isChecked()

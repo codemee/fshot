@@ -71,6 +71,51 @@ class ImageTransform:
         """Scale a width; untouched when the image size did not change."""
         return value if self.scale == 1.0 else max(minimum, value * self.scale)
 
+    def swallows(self, rect: QRectF) -> bool:
+        """Whether an object with these bounds vanishes with the edit."""
+        return False
+
+
+class SpliceTransform(ImageTransform):
+    """Columns (``axis`` ``"x"``) or rows (``"y"``) from ``start`` to ``end`` were cut out
+    and ``gap`` blank pixels left in their place.
+
+    What lies before the strip stays put, what lies after it moves up by the strip's
+    size minus the gap, and anything inside the strip is squeezed into the gap, so an
+    object spanning the join shrinks instead of tearing."""
+
+    def __init__(self, axis: str, start: int, end: int, gap: int) -> None:
+        super().__init__(QTransform())
+        self.axis = axis
+        self.start = start
+        self.end = end
+        self.gap = gap
+
+    def _map(self, value: float) -> float:
+        if value <= self.start:
+            return value
+        if value >= self.end:
+            return value - (self.end - self.start) + self.gap
+        return self.start + self.gap * (value - self.start) / (self.end - self.start)
+
+    def point(self, point: QPointF) -> QPointF:
+        if self.axis == "x":
+            return QPointF(self._map(point.x()), point.y())
+        return QPointF(point.x(), self._map(point.y()))
+
+    def rect(self, rect: QRectF) -> QRectF:
+        rect = rect.normalized()
+        if self.axis == "x":
+            low, high = self._map(rect.left()), self._map(rect.right())
+            return QRectF(low, rect.top(), high - low, rect.height())
+        low, high = self._map(rect.top()), self._map(rect.bottom())
+        return QRectF(rect.left(), low, rect.width(), high - low)
+
+    def swallows(self, rect: QRectF) -> bool:
+        rect = rect.normalized()
+        low, high = (rect.left(), rect.right()) if self.axis == "x" else (rect.top(), rect.bottom())
+        return self.start <= low and high <= self.end
+
 
 def _make_pen(color: QColor, width: float) -> QPen:
     pen = QPen(color, width)

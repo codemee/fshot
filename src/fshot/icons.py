@@ -30,6 +30,7 @@ _TOOL_BOUNDS = {
     "measure": (4.5, 3.75, 15.75, 15.75),
     "text": (6, 6, 12, 12.75),
     "mosaic": (5.25, 6, 14.25, 14.25),
+    "splice": (5.25, 6, 13.5, 12),
     "style": (5.25, 8.25, 15, 12),
     "undo": (4.5, 6, 15, 12.75),
     "rotate_clockwise": (3, 3.75, 18.75, 18.75),
@@ -299,6 +300,12 @@ def _draw_tool_icon(
         for row, y in enumerate((6, 11.25, 16.5)):
             for column, x in enumerate((5.25, 10.5, 15.75)):
                 painter.fillRect(x, y, 3.75, 3.75, QColor("#9aa0a6") if dark and (row + column) % 2 else QColor("#495057") if (row + column) % 2 else QColor("#adb5bd"))
+    elif name == "splice":
+        # Two halves of a picture with the cut-out strip between them.
+        painter.drawPolyline(QPolygonF([QPointF(10.5, 6), QPointF(5.25, 6), QPointF(5.25, 18), QPointF(10.5, 18)]))
+        painter.drawPolyline(QPolygonF([QPointF(13.5, 6), QPointF(18.75, 6), QPointF(18.75, 18), QPointF(13.5, 18)]))
+        painter.drawLine(10.5, 6, 10.5, 18)
+        painter.drawLine(13.5, 6, 13.5, 18)
     elif name == "style":
         painter.drawLine(5.25, 17.25, 18.75, 8.25)
         painter.setPen(Qt.PenStyle.NoPen)

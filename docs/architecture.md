@@ -111,17 +111,20 @@
   - 淺色採白底、藍色主按鈕；深色採紫底、螢光綠主按鈕。兩者共用 24px 留白及版面，具焦點與滑鼠狀態；未儲存確認的 Enter／Esc／關閉皆預設取消。訊息可選取及複製，較長內容在最高 240px 的文字區內捲動。
 
 - `annotations.py`
-  - 標註物件：`LineAnnotation`、`RectAnnotation`（矩形與橢圓）、`PenAnnotation`（折線）、`TextAnnotation`（多行）、`MosaicAnnotation`。共同基底 `Annotation` 定義繪製、命中、控制點與樣式介面，詳見[編輯模型](#editing-model)。
+  - 標註物件：`LineAnnotation`、`RectAnnotation`（矩形與橢圓）、`PenAnnotation`（折線）、`TextAnnotation`（多行）、`MosaicAnnotation`。共同基底 `Annotation` 定義繪製、命中、控制點與樣式介面；影像變換的座標換算由 `ImageTransform` 及其子類別 `SpliceTransform` 描述，詳見[編輯模型](#editing-model)。
+
+- `splice.py`
+  - 裁剪接合的影像處理：`splice_image` 以 `QPainter` 把一條直條或橫條移除並把兩側接起來，縫隙可畫兩條 `QPainterPath` 波浪線；`drag_span` 把拖曳換成 `(軸向, 起點, 終點)`，`valid_span`、`effective_gap` 處理邊界。預設值為 `SPLICE_*` 與 `MAX_GAP`，只依賴 Qt、不使用 PIL。
 
 - `editable_png.py`
-  - `.fshot.png` 的讀寫：PNG 私有區塊、標註序列化、像素雜湊與存檔檔名規則，詳見[編輯模型](#editing-model)。
+  - `.fshot.png` 的讀寫：PNG 私有區塊、標註序列化、復原紀錄、像素雜湊與存檔檔名規則，詳見[編輯模型](#editing-model)。
 
 - `widgets.py`
-  - 共用控制項，目前只有 `ArrowSpinBox`（自原本在 `main_window.py` 的實作抽出，供樣式面板與文字對話框共用）。
+  - 共用控制項，`ArrowSpinBox`（自原本在 `main_window.py` 的實作抽出，供樣式面板與文字對話框共用）與 `CheckBox`。Qt 預設的勾選框以文字色畫勾，疊在藍色或螢光綠底上看不清楚，`CheckBox` 自繪指示框：勾選時填滿強調色（`Highlight`），勾號依底色亮度選白色或深色。
 
 - `canvas.py`
   - 編輯區與影像操作。
-  - 支援選取工具（點選、移動、拖曳控制點、`Delete` 刪除、雙擊編輯文字）、自由畫筆、具可組合端點樣式的線條、矩形、非破壞性像素丈量、文字、馬賽克、裁切控制方塊、圖片旋轉／鏡射／重採樣、顯示縮放與 undo。
+  - 支援選取工具（點選、移動、拖曳控制點、`Delete` 刪除、雙擊編輯文字）、自由畫筆、具可組合端點樣式的線條、矩形、非破壞性像素丈量、文字、馬賽克、裁剪接合（`Tool.SPLICE`）、裁切控制方塊、圖片旋轉／鏡射／重採樣、顯示縮放與 undo。
   - 選取工具的游標：滑鼠在標註上為 `OpenHandCursor`、拖曳時為 `ClosedHandCursor`；不可使用 `SizeAllCursor`、`WaitCursor`（macOS 會崩潰，見[已知的 Qt 陷阱](qt-pitfalls.md)），測試會檢查原始碼。
   - 像素丈量使用圖片座標計算起點至游標的水平／垂直差值，縮放不影響讀值；丈量框與讀值只在 Canvas overlay 繪製，不會進入輸出影像或 undo stack。
   - 順時針旋轉 90°、水平／垂直鏡射與依 1–99% 比例縮小會直接更新 `QImage`、重設裁切／丈量暫態、同步 Canvas 尺寸並進入 undo stack；比例縮小使用平滑重採樣，其展開面板沿用線條粗細控制的 `ArrowSpinBox`。
@@ -184,7 +187,7 @@
 
 | 層 | 內容 | 修改方式 |
 | --- | --- | --- |
-| 底圖 `_base`（`QImage`） | 擷取或開啟的原始像素 | 只有旋轉、鏡射、縮小、裁切會改動 |
+| 底圖 `_base`（`QImage`） | 擷取或開啟的原始像素 | 只有旋轉、鏡射、縮小、裁切、裁剪接合會改動 |
 | 標註 `_items`（`annotations.py`） | 線條、矩形／橢圓、畫筆、文字、馬賽克 | 新增、移動、調整、改樣式、刪除，皆不碰底圖 |
 
 - 標註座標使用圖片座標。繪製時套用 `translate(PADDING)` 與 `scale(zoom)`；`export_image()` 複製底圖後以單位矩陣重畫所有標註，因此存檔、複製與畫面看到的結果一致。
@@ -192,11 +195,12 @@
 - 命中判定以 `QPainterPathStroker` 展開線條，容許誤差 `HIT_TOLERANCE`（6 像素，換算為圖片座標）。
 - `MosaicAnnotation` 繼承 `RectAnnotation`，繪製時對底圖縮小再放大取樣，並以含 `base.cacheKey()` 的鍵快取；因此移動或調整後會重新取樣，底圖被旋轉等操作改變時也會失效。
 - Undo 項目是 `(底圖或 None, [標註複本])`：只有底圖被改動時才保存底圖快照，其餘只複製標註清單，上限 `MAX_UNDO = 50`。連續的樣式變更以 `_style_key` 合併成單一步驟。
-- 旋轉、鏡射、縮小與裁切都走 `_edit_base(新底圖, ImageTransform)`：先保存復原項目（舊底圖與標註複本），換上新底圖，再讓每個標註執行 `transform()` 跟著換算座標，因此一次復原同時還原兩者。`ImageTransform` 以 `QTransform` 描述座標變化，並帶有 `scale`（只有縮小圖片不為 1）。
+- 旋轉、鏡射、縮小、裁切與裁剪接合都走 `_edit_base(新底圖, ImageTransform)`：先保存復原項目（舊底圖與標註複本），換上新底圖，再讓每個標註執行 `transform()` 跟著換算座標，因此一次復原同時還原兩者。`ImageTransform` 以 `QTransform` 描述座標變化，並帶有 `scale`（只有縮小圖片不為 1）。
   - 線條、畫筆、矩形、橢圓、馬賽克：座標（或矩形四角）換算；矩形換算後重新正規化。
   - 文字：保持直立、不鏡射，只把文字框中心換算過去，位置依新字級重新對齊。
   - 縮小時線寬（下限 `MIN_LINE_WIDTH` = 1）、字級（下限 `MIN_FONT_SIZE` = 6）、馬賽克色塊（2–80）按 `scale` 縮放；其他操作不改這些值。
   - 裁切（`drop_outside=True`）會刪除與新圖片範圍完全不相交的標註；部分在範圍內的保留。
+  - 裁剪接合（`SpliceTransform`）：座標分段平移。範圍之前不動，之後移動 `-(end-start)+gap`，範圍內按比例壓進縫隙，所以跨過縫的標註會縮短而不是斷開。`_edit_base` 在換算前用 `change.swallows()` 刪除完全落在範圍內的標註（復原可找回）；`ImageTransform.swallows()` 預設為假，只有接合覆寫。
   - `paintEvent` 繪製標註時裁切到圖片範圍，與匯出一致。
 - 標註存在於開啟中的 Canvas。存成一般 PNG、JPG 等格式輸出平面影像，重新開啟不會還原標註；存成 `.fshot.png` 則把標註與原始底圖嵌入檔案，詳見下節。存檔後同一頁籤仍可繼續編輯。
 
@@ -208,18 +212,19 @@
 | --- | --- |
 | 檔案 | 一般 PNG（內容是合成後的圖片），在 `IEND` 前插入私有區塊 `fsHT`。Qt 的 `QImage.save` 不能寫自訂區塊，所以先編成 PNG 位元組再以 `_insert_chunk` 插入並計算 CRC |
 | 區塊名稱 | 第一個字母小寫（輔助）、第二個小寫（私有）、第四個大寫（不可複製）：不認得的程式會略過它，修改像素的守規矩工具會丟掉它 |
-| 區塊內容 | ZIP：`manifest.json`（格式版本、可見像素雜湊、尺寸）、`base.png`（無標註的底圖，無損，不再壓縮）、`annotations.json` |
+| 區塊內容 | ZIP：`manifest.json`（格式版本、可見像素雜湊、尺寸）、`base.png`（無標註的底圖，無損，不再壓縮）、`annotations.json`；有圖片編輯步驟時另有 `history.json` 與 `history/N.png` |
 | 判斷依據 | 開啟時看區塊，不看檔名，所以改名後仍可編輯 |
-| 檔案大小 | 約一般 PNG 的 2 倍 |
+| 檔案大小 | 約一般 PNG 的 2 倍，每個保留的圖片編輯步驟再加一份圖片 |
 
 - **像素雜湊**：manifest 保存可見圖片轉成 `Format_ARGB32` 後的 SHA-256（含尺寸）。檔案自己的雜湊無法放進檔案內，所以改用解碼後像素。開啟時重新計算，不吻合就回傳 `None`，以一般圖片開啟，避免把舊標註蓋在被其他程式改過的圖上。
 - **容錯**：沒有區塊、CRC 錯誤、ZIP 損毀、格式版本較新、出現不認得的標註種類、數值不是有限數字，`read()` 一律回傳 `None`，不拋例外，退回一般圖片。
 - **序列化**：每個標註轉成 `{"type": ..., ...}`，顏色用 `#aarrggbb`，列舉用其值。馬賽克必須先於矩形判斷（它是子類別）。每個標註另存 `id`（`Annotation.uid`，複製與復原時保持不變）；曲線直線存 `control1`／`control2`，黏附的線端存 `start_link`／`end_link`（`{id, kind, a, b}`）。缺少這些欄位的舊檔照常讀入，視為直線、未黏附。
+- **復原紀錄**：版本 2 加入 `history.json`（最舊在前，每筆 `{image, items}`，`image` 指向 `history/N.png` 或為 null，即該步驟沒有改動底圖）。`trim_history` 只保留最近 `MAX_HISTORY_IMAGES`（5）個帶圖片的步驟，並丟掉第一個圖片步驟之前的純標註步驟；從最舊端截斷不會留下缺口，因為復原由新到舊。因此沒有做過圖片編輯的檔案不含 `history.json`，`manifest.format` 維持 1，0.1.30 以前的版本照常讀取；有歷史時才寫 2。`load()` 回傳 `Restored(base, items, history)`，`read()` 保留為不含歷史的二元組。
 - **檔名規則**：`is_editable_path` 以 `.fshot.png` 結尾即視為可編輯；`resolve_save_target` 先看輸入的檔名，只有檔名沒有副檔名或是一般 `.png` 時才套用所選的檔案類型。`Ctrl+S` 依檔名決定格式，從一般 PNG 開啟的檔案不會被升級。
-- **存檔流程**（`main_window._save_to_path`）：目標是 `.fshot.png` 且有標註時，先在有馬賽克的情況下以 `MessageDialog.question` 警告（每次），再寫入 `*.tmp` 並 `os.replace`，失敗清除暫存檔。沒有標註時只寫一般 PNG。`SAVE_EDITABLE_KEY` 記住上次在對話框選的類型。
+- **存檔流程**（`main_window._save_to_path`）：目標是 `.fshot.png` 且有標註或有圖片復原步驟（`ImageCanvas.has_picture_history`）時，先在有馬賽克的情況下以 `MessageDialog.question` 警告（每次），再寫入 `*.tmp` 並 `os.replace`，失敗清除暫存檔。沒有標註時只寫一般 PNG。`SAVE_EDITABLE_KEY` 記住上次在對話框選的類型。
 - **重新命名**：`with_marker` 確保改名後仍以 `.fshot` 結尾。
-- **開啟**：`_open_image_path` 對 `.png` 讀入位元組，`read()` 有結果就以還原的底圖建立頁籤並呼叫 `ImageCanvas.set_annotations`（清空復原紀錄、不發出 `changed`），頁籤是乾淨狀態；復原紀錄不保存，重開後從空歷史開始。
-- **隱私**：嵌入的是未打馬賽克的原圖，這是可再編輯的必然代價。對策是檔名記號、對話框類型名稱、有馬賽克時的警告，以及剪貼簿與拖曳輸出一律是平面圖。
+- **開啟**：`_open_image_path` 對 `.png` 讀入位元組，`load()` 有結果就以還原的底圖建立頁籤並呼叫 `ImageCanvas.set_annotations(items, history)`（以檔案內的步驟取代復原堆疊、不發出 `changed`），頁籤是乾淨狀態；重開後仍可逐步退回保存下來的圖片編輯。
+- **隱私**：嵌入的是未打馬賽克的原圖，復原紀錄裡還有被裁切、接合移除的像素，這是可再編輯的必然代價。對策是檔名記號、對話框類型名稱、有馬賽克時的警告，以及剪貼簿與拖曳輸出一律是平面圖。
 
 ### 貝茲曲線與線端黏附
 
@@ -234,12 +239,15 @@
 
 裁切也是影像操作：拖曳圖片外圍控制方塊後，滑鼠放開即裁切並進入 undo stack。
 
+裁剪接合（`Tool.SPLICE`）：拖曳時以兩端座標的較長方向決定軸向（`drag_span`），`paintEvent` 畫出紅色虛線矩形預覽；放開後呼叫 `ImageCanvas.splice(axis, start, end)`，以 `splice_image` 產生新底圖並走 `_edit_base`。縫隙寬度、波浪線開關、幅度（佔縫隙可容納最大幅度的百分比）與顏色放在 `DrawingSettings.splice_*`，不持久化；工具按鈕右側的下拉選單由 `main_window._populate_splice_menu` 在每次 `aboutToShow` 時重建，因此顯示目前值與語言。
+
 ## Testing
 
 目前測試以輕量單元測試和 Qt offscreen smoke 為主：
 
 - `tests/test_canvas.py`、`tests/test_shape_constraints.py`: 標註物件的匯出、選取、移動、調整、樣式、馬賽克、文字對話框與復原，以及禁用游標的原始碼檢查。
 - `tests/test_editable_png.py`: `.fshot.png` 的來回讀寫、被修改或損毀檔案的退回、檔名規則、馬賽克警告、存檔對話框與重新命名。
+- `tests/test_splice.py`: 接合影像與邊界、拖曳換算、`SpliceTransform` 座標、標註隨之移動與復原、選項、復原紀錄的保存與截斷、格式版本相容性，以及 `CheckBox` 勾號對比。
 - `tests/test_document.py`: tab title、dirty/save 狀態、文件 reindex。
 - `tests/test_icons.py`: 工作列與系統匣圖示在原生槽位尺寸中的不透明圖案占比，以及工具圖示的視覺置中。
 - `tests/test_main_window.py`: 工具列按鈕尺寸、標籤溢出箭頭的位置與捲動邊界、清單選頁、視窗縮放及圖片捲軸排除 Canvas padding 的幾何與補白元件。

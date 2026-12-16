@@ -7,7 +7,8 @@ again. The chunk therefore contains the original pixels, including whatever a
 mosaic hides; the ``.fshot.png`` name is the reminder of that.
 
 Layout of the ``fsHT`` chunk: a ZIP archive with ``manifest.json``,
-``base.png`` and ``annotations.json``. The manifest stores a hash of the visible
+``base.png`` and ``annotations.json``, plus ``history.json`` and ``history/N.png``
+when there are steps to undo. The manifest stores a hash of the visible
 pixels, so a file whose picture was changed by another program is opened as a
 plain image instead of being covered with stale annotations.
 """
@@ -22,6 +23,7 @@ import struct
 import zipfile
 import zlib
 from pathlib import Path
+from typing import NamedTuple
 
 from PySide6.QtCore import QBuffer, QIODevice, QPointF, QRectF
 from PySide6.QtGui import QColor, QImage
@@ -42,7 +44,8 @@ from fshot.settings import LineEndStyle, ShapeStyle
 EDITABLE_SUFFIX = ".fshot.png"
 MARKER = ".fshot"  # what remains of the name once the ".png" is taken off
 CHUNK_TYPE = b"fsHT"  # ancillary, private, and unsafe to copy when pixels change
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2  # 2 added the undo history; version 1 files still open
+MAX_HISTORY_IMAGES = 5  # steps that keep a full picture; older ones are not saved
 
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
@@ -278,14 +281,54 @@ def _find_chunk(png: bytes, kind: bytes) -> bytes | None:
     return None
 
 
-def build(base: QImage, flattened: QImage, items: list[Annotation]) -> bytes:
-    """PNG bytes of ``flattened`` with ``base`` and ``items`` embedded for later editing."""
+HistoryEntry = tuple[QImage | None, list[Annotation]]
+
+
+class Restored(NamedTuple):
+    base: QImage
+    items: list[Annotation]
+    history: list[HistoryEntry]
+
+
+def trim_history(history: list[HistoryEntry]) -> list[HistoryEntry]:
+    """Keep the newest steps, dropping the oldest once too many hold a full picture.
+
+    Steps are undone newest first, so cutting off the oldest end never leaves a gap.
+    Steps older than the first picture edit are dropped as well: undoing a drawing
+    is no reason to hold a file back from programs that only know the plain format."""
+    kept = list(history)
+    count = 0
+    for index in range(len(history) - 1, -1, -1):
+        if history[index][0] is not None:
+            count += 1
+            if count > MAX_HISTORY_IMAGES:
+                kept = list(history[index + 1 :])
+                break
+    first_picture = next((i for i, (image, _items) in enumerate(kept) if image is not None), len(kept))
+    return kept[first_picture:]
+
+
+def build(
+    base: QImage,
+    flattened: QImage,
+    items: list[Annotation],
+    history: list[HistoryEntry] | None = None,
+) -> bytes:
+    """PNG bytes of ``flattened`` with ``base`` and ``items`` embedded for later editing.
+
+    ``history`` is the undo stack, oldest step first. Each step is the picture as it
+    was before a geometry edit (``None`` for steps that did not touch it) and the
+    annotations as they were, so a reopened file can still step back."""
+    history = trim_history(history or [])
     manifest = {
-        "format": FORMAT_VERSION,
+        # Only files that hold undo steps need a reader that knows them, so the rest
+        # stay readable by older versions.
+        "format": FORMAT_VERSION if history else 1,
         "pixel_hash": pixel_hash(flattened),
         "width": flattened.width(),
         "height": flattened.height(),
     }
+    steps = []
     archive = io.BytesIO()
     with zipfile.ZipFile(archive, "w") as bundle:
         bundle.writestr("manifest.json", json.dumps(manifest), zipfile.ZIP_DEFLATED)
@@ -295,13 +338,35 @@ def build(base: QImage, flattened: QImage, items: list[Annotation]) -> bytes:
             json.dumps([annotation_to_dict(item) for item in items]),
             zipfile.ZIP_DEFLATED,
         )
+        for number, (image, step_items) in enumerate(history):
+            name = None
+            if image is not None:
+                name = f"history/{number}.png"
+                bundle.writestr(name, _encode_png(image), zipfile.ZIP_STORED)
+            steps.append({"image": name, "items": [annotation_to_dict(item) for item in step_items]})
+        if steps:
+            bundle.writestr("history.json", json.dumps(steps), zipfile.ZIP_DEFLATED)
     return _insert_chunk(_encode_png(flattened), CHUNK_TYPE, archive.getvalue())
 
 
-def read(data: bytes) -> tuple[QImage, list[Annotation]] | None:
-    """Return the embedded base image and annotations, or ``None`` when the file
-    has none, they are unreadable or newer than this program understands, or the
-    visible picture no longer matches them."""
+def _read_history(bundle: zipfile.ZipFile) -> list[HistoryEntry]:
+    if "history.json" not in bundle.namelist():
+        return []
+    history: list[HistoryEntry] = []
+    for step in json.loads(bundle.read("history.json")):
+        image = None
+        if step["image"] is not None:
+            image = QImage.fromData(bundle.read(step["image"]), "PNG")
+            if image.isNull():
+                raise ValueError("unreadable history picture")
+        history.append((image, [annotation_from_dict(entry) for entry in step["items"]]))
+    return history
+
+
+def load(data: bytes) -> Restored | None:
+    """Return the embedded base image, annotations and undo history, or ``None`` when
+    the file has none, they are unreadable or newer than this program understands,
+    or the visible picture no longer matches them."""
     payload = _find_chunk(data, CHUNK_TYPE)
     if payload is None:
         return None
@@ -317,6 +382,13 @@ def read(data: bytes) -> tuple[QImage, list[Annotation]] | None:
             if base.isNull() or base.size() != visible.size():
                 return None
             items = [annotation_from_dict(entry) for entry in json.loads(bundle.read("annotations.json"))]
+            history = _read_history(bundle)
     except (zipfile.BadZipFile, KeyError, ValueError, TypeError, OSError, struct.error):
         return None
-    return base, items
+    return Restored(base, items, history)
+
+
+def read(data: bytes) -> tuple[QImage, list[Annotation]] | None:
+    """Like :func:`load` but without the undo history."""
+    restored = load(data)
+    return None if restored is None else (restored.base, restored.items)

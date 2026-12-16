@@ -25,10 +25,12 @@ from fshot.annotations import (
     PenAnnotation,
     RectAnnotation,
     SnapHit,
+    SpliceTransform,
     TextAnnotation,
 )
 from fshot.dialogs import TextDialog
 from fshot.settings import DrawingSettings, Tool
+from fshot.splice import drag_span, effective_gap, splice_image, valid_span
 
 CANVAS_PADDING = 14
 HANDLE_SIZE = 8
@@ -97,12 +99,26 @@ class ImageCanvas(QWidget):
     def annotations(self) -> list[Annotation]:
         return list(self._items)
 
-    def set_annotations(self, items: list[Annotation]) -> None:
-        """Install annotations restored from a file; this starts a fresh edit history."""
+    @property
+    def history(self) -> list[tuple[QImage | None, list[Annotation]]]:
+        """The undo stack, oldest step first, for saving into an editable file."""
+        return list(self._undo)
+
+    @property
+    def has_picture_history(self) -> bool:
+        """Whether some step could bring back an earlier picture (rotate, crop, ...)."""
+        return any(base is not None for base, _items in self._undo)
+
+    def set_annotations(
+        self,
+        items: list[Annotation],
+        history: list[tuple[QImage | None, list[Annotation]]] | None = None,
+    ) -> None:
+        """Install annotations (and undo steps) restored from a file."""
         self._items = list(items)
         self._selected = None
         self._drag = None
-        self._undo.clear()
+        self._undo = list(history or [])[-MAX_UNDO:]
         self._style_key = None
         self._refresh_links()
         self.update()
@@ -225,6 +241,7 @@ class ImageCanvas(QWidget):
 
         self._draw_selection(painter)
         self._draw_snap_marks(painter)
+        self._draw_splice_preview(painter)
         if (
             self._start is not None
             and self._preview is not None
@@ -383,6 +400,12 @@ class ImageCanvas(QWidget):
                 )
         elif self.tool == Tool.MOSAIC:
             self._add_mosaic(QRect(self._start, end).normalized())
+        elif self.tool == Tool.SPLICE:
+            span = self._splice_span()
+            if span is not None:
+                self._start = None
+                self._preview = None
+                self.splice(*span)
         elif self.tool == Tool.MEASURE:
             self._preview = end
             self.update()
@@ -737,6 +760,42 @@ class ImageCanvas(QWidget):
         self._selected = item  # a finished drawing stays selected for adjusting
         self.changed.emit()
 
+    def _splice_span(self) -> tuple[str, int, int] | None:
+        """The strip the current drag would cut out, as ``(axis, start, end)``."""
+        if self._start is None or self._preview is None:
+            return None
+        return drag_span(
+            (self._start.x(), self._start.y()),
+            (self._preview.x(), self._preview.y()),
+            self.zoom,
+            (self._base.width(), self._base.height()),
+        )
+
+    def splice(self, axis: str, start: int, end: int) -> bool:
+        """Cut columns/rows ``start`` up to ``end`` out of the picture and join the sides.
+
+        Objects move with the picture; those lying wholly inside the strip are removed.
+        Undo brings everything back, and so does a saved ``.fshot.png`` once reopened."""
+        extent = self._base.width() if axis == "x" else self._base.height()
+        if not valid_span(axis, start, end, extent):
+            return False
+        options = self.settings
+        gap = effective_gap(start, end, extent, options.splice_gap)
+        self._edit_base(
+            splice_image(
+                self._base,
+                axis,
+                start,
+                end,
+                options.splice_gap,
+                options.splice_wave,
+                options.splice_wave_amplitude,
+                options.splice_wave_color,
+            ),
+            SpliceTransform(axis, start, end, gap),
+        )
+        return True
+
     def _add_mosaic(self, rect: QRect) -> None:
         # Mosaics are objects too: they re-pixelate the base wherever they are moved.
         if rect.width() < 2 or rect.height() < 2:
@@ -760,6 +819,7 @@ class ImageCanvas(QWidget):
         """
         self._push_undo(base_changed=True)
         self._base = new_base
+        self._items = [item for item in self._items if not change.swallows(item.bounds())]
         for item in self._items:
             item.transform(change)
         if drop_outside:
@@ -783,6 +843,26 @@ class ImageCanvas(QWidget):
         self.update()
 
     # ------------------------------------------------------------------ overlays
+
+    def _draw_splice_preview(self, painter: QPainter) -> None:
+        """Shade the strip that releasing the mouse would cut out."""
+        span = self._splice_span() if self.tool is Tool.SPLICE else None
+        if span is None:
+            return
+        axis, start, end = span
+        width, height = self._base.width(), self._base.height()
+        strip = QRectF(start, 0, end - start, height) if axis == "x" else QRectF(0, start, width, end - start)
+        rect = QRectF(
+            CANVAS_PADDING + strip.x() * self.zoom,
+            CANVAS_PADDING + strip.y() * self.zoom,
+            strip.width() * self.zoom,
+            strip.height() * self.zoom,
+        )
+        painter.save()
+        painter.setPen(QPen(QColor("#e03131"), 1.5, Qt.PenStyle.DashLine))
+        painter.setBrush(QColor(224, 49, 49, 50))
+        painter.drawRect(rect)
+        painter.restore()
 
     def _draw_selection_rect(self, painter: QPainter, rect: QRect) -> None:
         painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -941,7 +1021,7 @@ class ImageCanvas(QWidget):
     def _update_cursor(self) -> None:
         if self.tool is Tool.SELECT:
             self.setCursor(Qt.CursorShape.ArrowCursor)
-        elif self.tool in {Tool.RECTANGLE, Tool.MEASURE, Tool.MOSAIC}:
+        elif self.tool in {Tool.RECTANGLE, Tool.MEASURE, Tool.MOSAIC, Tool.SPLICE}:
             self.setCursor(Qt.CursorShape.CrossCursor)
         elif self.tool == Tool.TEXT:
             self.setCursor(Qt.CursorShape.IBeamCursor)
