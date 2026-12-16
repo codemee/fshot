@@ -197,7 +197,7 @@ def test_only_the_newest_picture_steps_are_saved(qt_app):
     restored = editable_png.load(data)
 
     assert restored is not None
-    assert sum(1 for image, _items in restored.history if image is not None) == editable_png.MAX_HISTORY_IMAGES
+    assert sum(1 for entry in restored.history if entry.image is not None) == editable_png.MAX_HISTORY_IMAGES
     # Newest steps are kept: undoing all of them still ends one splice short of the original.
     assert len(restored.history) == editable_png.MAX_HISTORY_IMAGES
 
@@ -330,4 +330,4 @@ def test_steps_older_than_the_first_picture_edit_are_not_saved(qt_app):
     )
 
     assert restored is not None
-    assert [image is not None for image, _items in restored.history] == [True, False]
+    assert [entry.image is not None for entry in restored.history] == [True, False]

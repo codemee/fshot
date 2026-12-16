@@ -281,7 +281,19 @@ def _find_chunk(png: bytes, kind: bytes) -> bytes | None:
     return None
 
 
-HistoryEntry = tuple[QImage | None, list[Annotation]]
+class HistoryEntry(NamedTuple):
+    """One undo step: the picture as it was (``None`` if the step left it alone), the
+    annotations as they were, and which edit made the step (``"crop"``, ``"splice"``,
+    ``"rotate"``, ...; empty for an annotation change or a file from before this was kept)."""
+
+    image: QImage | None
+    items: list[Annotation]
+    kind: str = ""
+
+
+# Edits that take content out of view, so a file keeping the picture from before them
+# can give that content back to whoever receives it. Rotating or flipping loses nothing.
+REMOVING_EDITS = ("crop", "splice")
 
 
 class Restored(NamedTuple):
@@ -304,8 +316,18 @@ def trim_history(history: list[HistoryEntry]) -> list[HistoryEntry]:
             if count > MAX_HISTORY_IMAGES:
                 kept = list(history[index + 1 :])
                 break
-    first_picture = next((i for i, (image, _items) in enumerate(kept) if image is not None), len(kept))
+    first_picture = next((i for i, entry in enumerate(kept) if entry.image is not None), len(kept))
     return kept[first_picture:]
+
+
+def removed_content_edits(history: list[HistoryEntry]) -> list[str]:
+    """The kinds of edit, in the order they were made, whose removed content the saved
+    history still holds. ``""`` stands for a picture step of unknown kind."""
+    kinds: list[str] = []
+    for entry in trim_history(history):
+        if entry.image is not None and (entry.kind in REMOVING_EDITS or not entry.kind) and entry.kind not in kinds:
+            kinds.append(entry.kind)
+    return kinds
 
 
 def build(
@@ -338,12 +360,15 @@ def build(
             json.dumps([annotation_to_dict(item) for item in items]),
             zipfile.ZIP_DEFLATED,
         )
-        for number, (image, step_items) in enumerate(history):
+        for number, entry in enumerate(history):
             name = None
-            if image is not None:
+            if entry.image is not None:
                 name = f"history/{number}.png"
-                bundle.writestr(name, _encode_png(image), zipfile.ZIP_STORED)
-            steps.append({"image": name, "items": [annotation_to_dict(item) for item in step_items]})
+                bundle.writestr(name, _encode_png(entry.image), zipfile.ZIP_STORED)
+            step = {"image": name, "items": [annotation_to_dict(item) for item in entry.items]}
+            if entry.kind:
+                step["op"] = entry.kind
+            steps.append(step)
         if steps:
             bundle.writestr("history.json", json.dumps(steps), zipfile.ZIP_DEFLATED)
     return _insert_chunk(_encode_png(flattened), CHUNK_TYPE, archive.getvalue())
@@ -359,7 +384,10 @@ def _read_history(bundle: zipfile.ZipFile) -> list[HistoryEntry]:
             image = QImage.fromData(bundle.read(step["image"]), "PNG")
             if image.isNull():
                 raise ValueError("unreadable history picture")
-        history.append((image, [annotation_from_dict(entry) for entry in step["items"]]))
+        kind = step.get("op", "")
+        if not isinstance(kind, str):
+            raise ValueError("edit kind must be a string")
+        history.append(HistoryEntry(image, [annotation_from_dict(entry) for entry in step["items"]], kind))
     return history
 
 

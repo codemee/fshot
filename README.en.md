@@ -216,7 +216,7 @@ When saving you can choose whether the annotations go into the file too, so they
 - **Changed by another program**: if the picture is modified outside FShot (for example re-saved from a photo editor), the embedded annotations no longer match. FShot then opens it as a plain picture instead of covering it with stale annotations.
 - **Copy and drag**: copying to the clipboard always gives the flattened picture only, without the original or annotations.
 
-Privacy note: a `.fshot.png` contains the **original image without annotations**, including whatever your mosaics hide and the parts that cropping or cut and join removed (kept in the undo history), and anyone who receives the file can extract it. Save a plain PNG before sharing. When the picture has a mosaic, FShot warns you every time you save as `.fshot.png`. Some sites and messengers rename files, so the name is a reminder, not a safeguard.
+Privacy note: a `.fshot.png` contains the **original image without annotations**, including whatever your mosaics hide and the parts that cropping or cut and join removed (kept in the undo history), and anyone who receives the file can extract it. Save a plain PNG before sharing. When the picture has a mosaic, or has been cropped or cut and joined (so the file keeps content that was hidden or removed), FShot shows one warning every time you save as `.fshot.png`, listing the operations that caused it (mosaic, crop, cut and join). Rotating, flipping, and downscaling remove nothing, so they do not warn. Saving a plain PNG shows no warning and contains none of this data. Some sites and messengers rename files, so the name is a reminder, not a safeguard.
 
 ## Split panes
 

@@ -219,12 +219,12 @@
 - **像素雜湊**：manifest 保存可見圖片轉成 `Format_ARGB32` 後的 SHA-256（含尺寸）。檔案自己的雜湊無法放進檔案內，所以改用解碼後像素。開啟時重新計算，不吻合就回傳 `None`，以一般圖片開啟，避免把舊標註蓋在被其他程式改過的圖上。
 - **容錯**：沒有區塊、CRC 錯誤、ZIP 損毀、格式版本較新、出現不認得的標註種類、數值不是有限數字，`read()` 一律回傳 `None`，不拋例外，退回一般圖片。
 - **序列化**：每個標註轉成 `{"type": ..., ...}`，顏色用 `#aarrggbb`，列舉用其值。馬賽克必須先於矩形判斷（它是子類別）。每個標註另存 `id`（`Annotation.uid`，複製與復原時保持不變）；曲線直線存 `control1`／`control2`，黏附的線端存 `start_link`／`end_link`（`{id, kind, a, b}`）。缺少這些欄位的舊檔照常讀入，視為直線、未黏附。
-- **復原紀錄**：版本 2 加入 `history.json`（最舊在前，每筆 `{image, items}`，`image` 指向 `history/N.png` 或為 null，即該步驟沒有改動底圖）。`trim_history` 只保留最近 `MAX_HISTORY_IMAGES`（5）個帶圖片的步驟，並丟掉第一個圖片步驟之前的純標註步驟；從最舊端截斷不會留下缺口，因為復原由新到舊。因此沒有做過圖片編輯的檔案不含 `history.json`，`manifest.format` 維持 1，0.1.30 以前的版本照常讀取；有歷史時才寫 2。`load()` 回傳 `Restored(base, items, history)`，`read()` 保留為不含歷史的二元組。
+- **復原紀錄**：版本 2 加入 `history.json`（最舊在前，每筆 `{image, items, op}`，`image` 指向 `history/N.png` 或為 null，即該步驟沒有改動底圖；`op` 是造成圖片步驟的操作種類 `crop`、`splice`、`rotate`、`flip`、`resize`，標註步驟與舊檔沒有此欄位，對應 `HistoryEntry.kind`）。`trim_history` 只保留最近 `MAX_HISTORY_IMAGES`（5）個帶圖片的步驟，並丟掉第一個圖片步驟之前的純標註步驟；從最舊端截斷不會留下缺口，因為復原由新到舊。因此沒有做過圖片編輯的檔案不含 `history.json`，`manifest.format` 維持 1，0.1.30 以前的版本照常讀取；有歷史時才寫 2。`load()` 回傳 `Restored(base, items, history)`，`read()` 保留為不含歷史的二元組。
 - **檔名規則**：`is_editable_path` 以 `.fshot.png` 結尾即視為可編輯；`resolve_save_target` 先看輸入的檔名，只有檔名沒有副檔名或是一般 `.png` 時才套用所選的檔案類型。`Ctrl+S` 依檔名決定格式，從一般 PNG 開啟的檔案不會被升級。
-- **存檔流程**（`main_window._save_to_path`）：目標是 `.fshot.png` 且有標註或有圖片復原步驟（`ImageCanvas.has_picture_history`）時，先在有馬賽克的情況下以 `MessageDialog.question` 警告（每次），再寫入 `*.tmp` 並 `os.replace`，失敗清除暫存檔。沒有標註時只寫一般 PNG。`SAVE_EDITABLE_KEY` 記住上次在對話框選的類型。
+- **存檔流程**（`main_window._save_to_path`）：目標是 `.fshot.png` 且有標註或有圖片復原步驟（`ImageCanvas.has_picture_history`）時，先以 `_confirm_editable_save` 警告（每次）：`_editable_save_warning` 把原因合成一個對話框，逐項條列——有馬賽克（`editable_warning_mosaic`），以及 `editable_png.removed_content_edits` 找出的、檔案實際保存的歷史中屬於 `REMOVING_EDITS`（`crop`、`splice`）的操作，依發生順序、同種只列一次；旋轉、鏡射、縮小不移除內容，不列。種類為空的圖片步驟（0.1.31 存的舊檔，沒有 `op`）列為「種類不明」。沒有任何原因就不跳對話框，回答否就不寫入，再寫入 `*.tmp` 並 `os.replace`，失敗清除暫存檔。沒有標註時只寫一般 PNG。`SAVE_EDITABLE_KEY` 記住上次在對話框選的類型。
 - **重新命名**：`with_marker` 確保改名後仍以 `.fshot` 結尾。
 - **開啟**：`_open_image_path` 對 `.png` 讀入位元組，`load()` 有結果就以還原的底圖建立頁籤並呼叫 `ImageCanvas.set_annotations(items, history)`（以檔案內的步驟取代復原堆疊、不發出 `changed`），頁籤是乾淨狀態；重開後仍可逐步退回保存下來的圖片編輯。
-- **隱私**：嵌入的是未打馬賽克的原圖，復原紀錄裡還有被裁切、接合移除的像素，這是可再編輯的必然代價。對策是檔名記號、對話框類型名稱、有馬賽克時的警告，以及剪貼簿與拖曳輸出一律是平面圖。
+- **隱私**：嵌入的是未打馬賽克的原圖，復原紀錄裡還有被裁切、接合移除的像素，這是可再編輯的必然代價。對策是檔名記號、對話框類型名稱、有馬賽克或裁切／接合步驟時的警告，以及剪貼簿與拖曳輸出一律是平面圖。
 
 ### 貝茲曲線與線端黏附
 

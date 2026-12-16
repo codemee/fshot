@@ -2178,14 +2178,30 @@ class EditorWindow(QMainWindow):
         self._refresh_tabs()
         return True
 
+    def _editable_save_warning(self, canvas: ImageCanvas) -> str | None:
+        """What the file will give back to whoever receives it, or ``None`` when nothing.
+
+        The file holds the original pixels (under any mosaic) and the picture from
+        before each kept edit, so a mosaic or a crop or cut that took content out of
+        view has not really removed it. Each cause is listed by the operation."""
+        causes = []
+        if any(isinstance(item, MosaicAnnotation) for item in canvas.annotations):
+            causes.append(self._tr("editable_warning_mosaic"))
+        for kind in editable_png.removed_content_edits(canvas.history):
+            causes.append(self._tr(f"editable_warning_{kind or 'unknown'}"))
+        if not causes:
+            return None
+        bullets = "\n".join(f"•  {cause}" for cause in causes)
+        return f"{self._tr('editable_warning_intro')}\n\n{bullets}\n\n{self._tr('editable_warning_outro')}"
+
     def _confirm_editable_save(self, canvas: ImageCanvas) -> bool:
-        """The file will hold the original pixels; warn when a mosaic was meant to hide them."""
-        if not any(isinstance(item, MosaicAnnotation) for item in canvas.annotations):
+        message = self._editable_save_warning(canvas)
+        if message is None:
             return True
         answer = MessageDialog.question(
             self,
             "FShot",
-            self._tr("editable_mosaic_warning"),
+            message,
             MessageDialog.StandardButton.Yes | MessageDialog.StandardButton.No,
             MessageDialog.StandardButton.No,
         )

@@ -252,7 +252,8 @@ def test_saving_and_reopening_a_fshot_png_restores_editable_objects(qt_app, tmp_
     monkeypatch.setattr(main_window.MessageDialog, "question", accept)
 
     assert window._save_to_path(window.documents[0], target)
-    assert warnings == [window._tr("editable_mosaic_warning")]  # the mosaic triggered the warning
+    assert len(warnings) == 1
+    assert window._tr("editable_warning_mosaic") in warnings[0]  # the mosaic triggered the warning
 
     reopened_window, _ = _window(tmp_path)
     assert reopened_window._open_image_path(target, target.name, remember_path=True)
@@ -371,3 +372,184 @@ def test_renaming_a_fshot_png_keeps_the_marker(qt_app, tmp_path):
     assert (tmp_path / "new.fshot.png").exists()
     assert not source.exists()
     assert window.tabs.tabText(0) == "new.fshot"
+
+
+# ------------------------------------------- removed content kept in the history
+
+
+def _crop(canvas):
+    from PySide6.QtCore import QRect
+
+    canvas._crop_rect = QRect(0, 0, 30, 20)  # noqa: SLF001
+    canvas._apply_crop()  # noqa: SLF001
+
+
+def _cut(canvas):
+    canvas.splice("x", 10, 20)
+
+
+def _recording_dialog(monkeypatch, answer_yes=True):
+    from fshot import main_window
+
+    asked = []
+    answer = main_window.MessageDialog.StandardButton.Yes if answer_yes else main_window.MessageDialog.StandardButton.No
+
+    def question(*args, **kwargs):
+        asked.append(args[2])
+        return answer
+
+    monkeypatch.setattr(main_window.MessageDialog, "question", question)
+    return asked
+
+
+@pytest.mark.parametrize(
+    ("edit", "named", "not_named"),
+    [(_crop, "editable_warning_crop", "editable_warning_splice"), (_cut, "editable_warning_splice", "editable_warning_crop")],
+    ids=["crop only", "cut and join only"],
+)
+def test_saving_an_editable_file_that_kept_removed_content_names_the_operation(
+    qt_app, tmp_path, monkeypatch, edit, named, not_named
+):
+    window, _settings = _window(tmp_path)
+    canvas = _add_with_annotations(window, _items(with_mosaic=False))
+    edit(canvas)
+    asked = _recording_dialog(monkeypatch)
+    target = tmp_path / "shared.fshot.png"
+
+    assert window._save_to_path(window.documents[0], target)
+
+    assert len(asked) == 1  # one question, however many causes
+    assert window._tr(named) in asked[0]
+    assert window._tr(not_named) not in asked[0]
+    assert window._tr("editable_warning_mosaic") not in asked[0]
+    assert editable_png.load(target.read_bytes()).history  # the removed picture really is in the file
+
+
+@pytest.mark.parametrize("edit", [_crop, _cut], ids=["crop only", "cut and join only"])
+def test_declining_the_removed_content_warning_writes_nothing(qt_app, tmp_path, monkeypatch, edit):
+    window, _settings = _window(tmp_path)
+    canvas = _add_with_annotations(window, _items(with_mosaic=False))
+    edit(canvas)
+    _recording_dialog(monkeypatch, answer_yes=False)
+    target = tmp_path / "secret.fshot.png"
+
+    assert not window._save_to_path(window.documents[0], target)
+    assert not target.exists()
+    assert not (tmp_path / "secret.fshot.png.tmp").exists()
+    assert window.documents[0].is_dirty
+
+
+def test_every_cause_is_listed_in_one_dialog_in_the_order_it_happened(qt_app, tmp_path, monkeypatch):
+    window, _settings = _window(tmp_path)
+    canvas = _add_with_annotations(window, _items())  # includes a mosaic
+    _crop(canvas)
+    canvas.splice("x", 5, 8)
+    asked = _recording_dialog(monkeypatch)
+
+    assert window._save_to_path(window.documents[0], tmp_path / "all.fshot.png")
+
+    assert len(asked) == 1
+    message = asked[0]
+    positions = [
+        message.index(window._tr(key))
+        for key in ("editable_warning_mosaic", "editable_warning_crop", "editable_warning_splice")
+    ]
+    assert positions == sorted(positions)
+    assert message.count("•") == 3  # one bullet per operation, nothing else
+    assert message.startswith(window._tr("editable_warning_intro"))
+    assert message.endswith(window._tr("editable_warning_outro"))
+
+
+def test_repeating_an_operation_lists_it_once(qt_app, tmp_path, monkeypatch):
+    window, _settings = _window(tmp_path)
+    canvas = _add_with_annotations(window, _items(with_mosaic=False))
+    canvas.splice("x", 5, 8)
+    canvas.splice("x", 2, 4)
+    asked = _recording_dialog(monkeypatch)
+
+    assert window._save_to_path(window.documents[0], tmp_path / "twice.fshot.png")
+
+    assert asked[0].count(window._tr("editable_warning_splice")) == 1
+
+
+@pytest.mark.parametrize("operation", ["rotate_clockwise", "flip_horizontal", "flip_vertical"])
+def test_edits_that_remove_nothing_do_not_warn_but_stay_undoable_after_reopening(
+    qt_app, tmp_path, monkeypatch, operation
+):
+    window, _settings = _window(tmp_path)
+    canvas = _add_with_annotations(window, _items(with_mosaic=False))
+    getattr(canvas, operation)()
+    asked = _recording_dialog(monkeypatch)
+    target = tmp_path / "turned.fshot.png"
+
+    assert window._save_to_path(window.documents[0], target)
+
+    assert asked == []
+    assert editable_png.load(target.read_bytes()).history
+
+
+def test_the_operation_survives_reopening_and_saving_again(qt_app, tmp_path, monkeypatch):
+    window, _settings = _window(tmp_path)
+    canvas = _add_with_annotations(window, _items(with_mosaic=False))
+    _crop(canvas)
+    first = tmp_path / "first.fshot.png"
+    _recording_dialog(monkeypatch)
+    assert window._save_to_path(window.documents[0], first)
+
+    reopened_window, _ = _window(tmp_path)
+    assert reopened_window._open_image_path(first, first.name, remember_path=True)
+    asked = _recording_dialog(monkeypatch)
+    assert reopened_window._save_to_path(reopened_window.documents[0], tmp_path / "second.fshot.png")
+
+    assert len(asked) == 1
+    assert reopened_window._tr("editable_warning_crop") in asked[0]
+
+
+def test_steps_of_unknown_kind_from_older_files_still_warn(qt_app, tmp_path, monkeypatch):
+    window, _settings = _window(tmp_path)
+    window._add_image(_base(), "old")
+    canvas = window.documents[0].image
+    before = _base()
+    before.fill(QColor("red"))
+    canvas.set_annotations([], [editable_png.HistoryEntry(before, [])])  # a step with no recorded kind
+    asked = _recording_dialog(monkeypatch)
+
+    assert window._save_to_path(window.documents[0], tmp_path / "old.fshot.png")
+
+    assert window._tr("editable_warning_unknown") in asked[0]
+
+
+def test_undoing_the_edit_removes_the_reason_to_warn(qt_app, tmp_path, monkeypatch):
+    from fshot import main_window
+
+    window, _settings = _window(tmp_path)
+    canvas = _add_with_annotations(window, _items(with_mosaic=False))
+    _cut(canvas)
+    canvas.undo()
+    monkeypatch.setattr(
+        main_window.MessageDialog,
+        "question",
+        lambda *a, **k: pytest.fail("nothing was removed, so no warning is expected"),
+    )
+
+    assert window._save_to_path(window.documents[0], tmp_path / "undone.fshot.png")
+    assert not editable_png.load((tmp_path / "undone.fshot.png").read_bytes()).history
+
+
+@pytest.mark.parametrize("edit", [_crop, _cut], ids=["crop only", "cut and join only"])
+def test_plain_png_export_after_an_edit_has_no_warning_and_no_editable_data(qt_app, tmp_path, monkeypatch, edit):
+    window, _settings = _window(tmp_path)
+    canvas = _add_with_annotations(window, _items(with_mosaic=False))
+    edit(canvas)
+    edited_size = (canvas.image.width(), canvas.image.height())
+    asked = _recording_dialog(monkeypatch)
+    target = tmp_path / "share.png"
+
+    assert window._save_to_path(window.documents[0], target)
+
+    data = target.read_bytes()
+    assert asked == []
+    assert editable_png._find_chunk(data, editable_png.CHUNK_TYPE) is None
+    assert editable_png.load(data) is None
+    exported = QImage.fromData(data, "PNG")
+    assert (exported.width(), exported.height()) == edited_size  # only what remains in view

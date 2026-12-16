@@ -193,11 +193,15 @@ TRANSLATIONS = {
         "line_color_dialog": "Line color",
         "save_screenshot": "Save Screenshot",
         "save_filter_editable": "FShot editable PNG, includes the original image (*.fshot.png)",
-        "editable_mosaic_warning": (
-            "This file will contain the original image, including the content your mosaics hide. "
-            "Anyone you share it with can recover it. Save it as a plain PNG before sharing.\n\n"
-            "Save anyway?"
+        "editable_warning_intro": (
+            "This file keeps the original content that the following operations hid or removed. "
+            "Anyone you share it with can recover it:"
         ),
+        "editable_warning_mosaic": "Mosaic: the original pixels under it",
+        "editable_warning_crop": "Crop: the area that was cropped away",
+        "editable_warning_splice": "Cut and join: the strip that was removed",
+        "editable_warning_unknown": "Earlier picture edits (type unknown)",
+        "editable_warning_outro": "To share, save it as a plain PNG instead.\n\nSave anyway?",
         "close_discard_all": "Close FShot and discard unsaved screenshots?",
         "close_discard_tab": "Close {title} and discard changes?",
         "save_failed": "Could not save {path}",
@@ -408,10 +412,14 @@ TRANSLATIONS = {
         "line_color_dialog": "線條顏色",
         "save_screenshot": "儲存截圖",
         "save_filter_editable": "FShot 可編輯 PNG（含原圖）(*.fshot.png)",
-        "editable_mosaic_warning": (
-            "此檔案會內含原始圖片，包含被馬賽克遮住的內容，取得檔案的人可以還原。"
-            "分享前請改存一般 PNG。\n\n仍要儲存嗎？"
+        "editable_warning_intro": (
+            "此檔案會保留下列操作所遮住或移除的原始內容，取得檔案的人可以還原："
         ),
+        "editable_warning_mosaic": "馬賽克：被遮住的原始像素",
+        "editable_warning_crop": "裁切：被裁掉的區域",
+        "editable_warning_splice": "裁剪接合：被移除的橫條或直條",
+        "editable_warning_unknown": "先前的圖片編輯（種類不明）",
+        "editable_warning_outro": "如果要分享，請改存成一般 PNG。\n\n仍要儲存嗎？",
         "close_discard_all": "關閉 FShot 並捨棄尚未儲存的截圖？",
         "close_discard_tab": "關閉 {title} 並捨棄變更？",
         "save_failed": "無法儲存至 {path}",

@@ -29,6 +29,7 @@ from fshot.annotations import (
     TextAnnotation,
 )
 from fshot.dialogs import TextDialog
+from fshot.editable_png import HistoryEntry
 from fshot.settings import DrawingSettings, Tool
 from fshot.splice import drag_span, effective_gap, splice_image, valid_span
 
@@ -79,8 +80,9 @@ class ImageCanvas(QWidget):
         self._crop_rect = QRect(0, 0, self._base.width(), self._base.height())
         self._crop_handle: str | None = None
         self._crop_start_rect: QRect | None = None
-        # Each entry is (base image or None when unchanged, annotation snapshot).
-        self._undo: list[tuple[QImage | None, list[Annotation]]] = []
+        # Each entry holds the base image (None when unchanged), an annotation snapshot,
+        # and the kind of picture edit that made it.
+        self._undo: list[HistoryEntry] = []
         self.setMouseTracking(True)
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         self._sync_size()
@@ -100,19 +102,19 @@ class ImageCanvas(QWidget):
         return list(self._items)
 
     @property
-    def history(self) -> list[tuple[QImage | None, list[Annotation]]]:
+    def history(self) -> list[HistoryEntry]:
         """The undo stack, oldest step first, for saving into an editable file."""
         return list(self._undo)
 
     @property
     def has_picture_history(self) -> bool:
         """Whether some step could bring back an earlier picture (rotate, crop, ...)."""
-        return any(base is not None for base, _items in self._undo)
+        return any(entry.image is not None for entry in self._undo)
 
     def set_annotations(
         self,
         items: list[Annotation],
-        history: list[tuple[QImage | None, list[Annotation]]] | None = None,
+        history: list[HistoryEntry] | None = None,
     ) -> None:
         """Install annotations (and undo steps) restored from a file."""
         self._items = list(items)
@@ -161,10 +163,10 @@ class ImageCanvas(QWidget):
     def undo(self) -> None:
         if not self._undo:
             return
-        base, items = self._undo.pop()
-        if base is not None:
-            self._base = base
-        self._items = items
+        entry = self._undo.pop()
+        if entry.image is not None:
+            self._base = entry.image
+        self._items = entry.items
         self._selected = None
         self._drag = None
         self._style_key = None
@@ -172,15 +174,15 @@ class ImageCanvas(QWidget):
 
     def rotate_clockwise(self) -> None:
         change = ImageTransform.rotate_clockwise(self._base.width(), self._base.height())
-        self._edit_base(self._base.transformed(QTransform().rotate(90)), change)
+        self._edit_base(self._base.transformed(QTransform().rotate(90)), change, kind="rotate")
 
     def flip_horizontal(self) -> None:
         change = ImageTransform.flip_horizontal(self._base.width(), self._base.height())
-        self._edit_base(self._base.flipped(Qt.Orientation.Horizontal), change)
+        self._edit_base(self._base.flipped(Qt.Orientation.Horizontal), change, kind="flip")
 
     def flip_vertical(self) -> None:
         change = ImageTransform.flip_vertical(self._base.width(), self._base.height())
-        self._edit_base(self._base.flipped(Qt.Orientation.Vertical), change)
+        self._edit_base(self._base.flipped(Qt.Orientation.Vertical), change, kind="flip")
 
     def scale_down(self, percent: int) -> bool:
         if not 1 <= percent < 100:
@@ -198,6 +200,7 @@ class ImageCanvas(QWidget):
                 Qt.TransformationMode.SmoothTransformation,
             ),
             change,
+            kind="resize",
         )
         return True
 
@@ -793,6 +796,7 @@ class ImageCanvas(QWidget):
                 options.splice_wave_color,
             ),
             SpliceTransform(axis, start, end, gap),
+            kind="splice",
         )
         return True
 
@@ -802,14 +806,16 @@ class ImageCanvas(QWidget):
             return
         self._add_item(MosaicAnnotation(QRectF(rect), self.settings.line_width * 3))
 
-    def _push_undo(self, base_changed: bool = False) -> None:
+    def _push_undo(self, base_changed: bool = False, kind: str = "") -> None:
         self._style_key = None
         base = self._base.copy() if base_changed else None
-        self._undo.append((base, [item.clone() for item in self._items]))
+        self._undo.append(HistoryEntry(base, [item.clone() for item in self._items], kind))
         if len(self._undo) > MAX_UNDO:
             self._undo.pop(0)
 
-    def _edit_base(self, new_base: QImage, change: ImageTransform, drop_outside: bool = False) -> None:
+    def _edit_base(
+        self, new_base: QImage, change: ImageTransform, drop_outside: bool = False, kind: str = ""
+    ) -> None:
         """Replace the base image and carry every annotation along with it.
 
         The undo entry holds the old base and the annotations as they were, so a
@@ -817,7 +823,7 @@ class ImageCanvas(QWidget):
         that no longer touch the image are discarded, as they could not be seen
         or selected any more.
         """
-        self._push_undo(base_changed=True)
+        self._push_undo(base_changed=True, kind=kind)
         self._base = new_base
         self._items = [item for item in self._items if not change.swallows(item.bounds())]
         for item in self._items:
@@ -963,7 +969,7 @@ class ImageCanvas(QWidget):
         if rect.width() < 8 or rect.height() < 8:
             self._crop_rect = QRect(0, 0, self._base.width(), self._base.height())
             return
-        self._edit_base(self._base.copy(rect), ImageTransform.crop(rect), drop_outside=True)
+        self._edit_base(self._base.copy(rect), ImageTransform.crop(rect), drop_outside=True, kind="crop")
 
     def _cursor_for_crop_handle(self, handle: str) -> Qt.CursorShape:
         if handle in {"nw", "se"}:
