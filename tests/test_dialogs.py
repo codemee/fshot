@@ -1,6 +1,6 @@
 import pytest
 from PySide6.QtCore import QSettings, Qt, QTimer
-from PySide6.QtGui import QColor, QImage
+from PySide6.QtGui import QColor, QImage, QKeySequence, QShortcut
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPushButton
 
@@ -76,6 +76,34 @@ def test_unsaved_dialog_keyboard_defaults_to_cancel(qt_app, key):
 def test_unsaved_dialog_returns_explicit_action(qt_app, button, result):
     QTimer.singleShot(0, lambda: QApplication.activeModalWidget().findChild(QPushButton, button).click())
     assert MessageDialog.unsaved(None, "Unsaved screenshots", "3 screenshots", multiple=True) == result
+
+
+@pytest.mark.parametrize("letter,multiple,result", [
+    (Qt.Key.Key_S, True, MessageDialog.StandardButton.Save),
+    (Qt.Key.Key_D, True, MessageDialog.StandardButton.Discard),
+    (Qt.Key.Key_N, False, MessageDialog.StandardButton.Discard),
+])
+def test_message_dialog_picks_button_with_a_bare_letter(qt_app, monkeypatch, letter, multiple, result):
+    # macOS text has its access keys stripped, so pin the platform that keeps them.
+    monkeypatch.setattr("fshot.i18n.sys.platform", "linux")
+
+    def press():
+        # Offscreen windows are never "active", so fire the bound shortcut directly.
+        dialog = QApplication.activeModalWidget()
+        shortcut = next(s for s in dialog.findChildren(QShortcut)
+                        if s.key() == QKeySequence(QKeySequence(letter)))
+        shortcut.activated.emit()
+
+    QTimer.singleShot(0, press)
+    assert MessageDialog.unsaved(None, "Unsaved", "text", multiple=multiple) == result
+
+
+def test_message_dialog_without_access_keys_binds_no_letters(qt_app, monkeypatch):
+    monkeypatch.setattr("fshot.i18n.sys.platform", "darwin")
+    dialog = MessageDialog(None)
+    dialog.addButton("Save", MessageDialog.ButtonRole.AcceptRole)
+    dialog.addButton("Tom && Jerry", MessageDialog.ButtonRole.RejectRole)
+    assert dialog._letter_keys == set()
 
 
 @pytest.mark.parametrize("multiple,allow_all", [(True, False), (False, True)])

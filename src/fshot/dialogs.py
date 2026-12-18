@@ -1,6 +1,7 @@
 """Application-rendered message dialogs with shared light/dark styling."""
 from __future__ import annotations
 
+import re
 import sys
 
 from PySide6.QtCore import QEvent, QSize, Qt, Signal
@@ -43,6 +44,7 @@ class MessageDialog(QDialog):
         self._clicked: QPushButton | None = None
         self._escape: QPushButton | None = None
         self._standard: dict[QPushButton, QMessageBox.StandardButton] = {}
+        self._letter_keys: set[str] = set()
         self._language = getattr(parent, "language_manager", None) or LanguageManager()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 24, 24, 24)
@@ -144,6 +146,15 @@ class MessageDialog(QDialog):
         button.setProperty("dialogRole", style_role)
         self.footer.addWidget(button)
         button.clicked.connect(lambda _checked=False: self._choose(button))
+        # Message windows hold no input fields, so, like Windows' own, a bare letter picks
+        # the button (Alt+letter still works through the button's access key). macOS
+        # text carries no "&", so nothing is bound there.
+        match = re.search(r"&(\w)", text)
+        if match:
+            letter = match.group(1).upper()
+            if letter not in self._letter_keys:
+                self._letter_keys.add(letter)
+                QShortcut(QKeySequence(letter), self, activated=button.click)
         if role in (self.ButtonRole.RejectRole, self.ButtonRole.NoRole) and self._escape is None:
             self._escape = button
         return button
@@ -305,8 +316,20 @@ class TextDialog(QDialog):
             # The two fields have no visible labels to carry a mnemonic, so give them
             # shortcuts and say so in the tooltip. Not on macOS, where Option+letter
             # types special characters into the text box.
-            for sequence, widget, key in (("Alt+F", self.font_box, "font"), ("Alt+S", self.size_spin, "font_size")):
-                QShortcut(QKeySequence(sequence), self, activated=widget.setFocus)
+            def open_font_list() -> None:
+                # Show the list so the shortcut visibly does something.
+                self.font_box.setFocus()
+                self.font_box.showPopup()
+
+            def focus_size() -> None:
+                self.size_spin.setFocus()
+                self.size_spin.selectAll()
+
+            for sequence, widget, key, action in (
+                ("Alt+F", self.font_box, "font", open_font_list),
+                ("Alt+S", self.size_spin, "font_size", focus_size),
+            ):
+                QShortcut(QKeySequence(sequence), self, activated=action)
                 widget.setToolTip(f"{language.text(key)} ({sequence})")
         row.addWidget(self.font_box, 1)
         row.addWidget(self.size_spin)
