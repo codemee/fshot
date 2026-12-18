@@ -55,6 +55,8 @@ class _Drag:
 class ImageCanvas(QWidget):
     changed = Signal()
     zoomChanged = Signal(float)
+    # Right click (or the menu key): the window builds the menu, at this global position.
+    contextRequested = Signal(QPoint)
 
     def __init__(self, image: QImage, settings: DrawingSettings) -> None:
         super().__init__()
@@ -439,6 +441,18 @@ class ImageCanvas(QWidget):
                 return
         super().mouseDoubleClickEvent(event)
 
+    def contextMenuEvent(self, event) -> None:
+        if self._drag is not None or self._start is not None:
+            return
+        # A right click picks the object under the cursor, like a left click in the select
+        # tool, so the menu acts on what the user pointed at. The menu key keeps the selection.
+        if event.reason() == event.Reason.Mouse:
+            self._selected = self._item_at(self._to_image_f(QPointF(event.pos())))
+            self._style_key = None
+            self.update()
+        self.contextRequested.emit(event.globalPos())
+        event.accept()
+
     # ---------------------------------------------------------------- selection
 
     def _press_select(self, widget_pos: QPointF) -> None:
@@ -563,6 +577,12 @@ class ImageCanvas(QWidget):
         if dialog.exec() != TextDialog.DialogCode.Accepted or not dialog.text():
             return None
         return dialog.text(), dialog.font_family(), dialog.font_size()
+
+    def edit_selected_text(self) -> bool:
+        if isinstance(self._selected, TextAnnotation) and self._selected in self._items:
+            self._edit_text(self._selected)
+            return True
+        return False
 
     def _edit_text(self, item: TextAnnotation) -> None:
         answer = self._ask_text(item.text, item.font_family, item.font_size, item.color)

@@ -171,6 +171,29 @@ Good to know:
 - Saving as a plain PNG, JPG, or another format writes the flattened picture, so reopening it does not bring the annotations back. To keep editing later, save as `.fshot.png` (next section).
 - A moved mosaic re-samples the base image, so it hides whatever is under its new position.
 
+## Right-click menus
+
+Right-click the canvas or a tab (on macOS also <kbd>Ctrl</kbd>+click, or press the keyboard's menu key). The menu lists only what makes sense for what you pointed at.
+
+**Canvas**: a right-click first selects the object under the pointer.
+
+| Right-click on | Menu items |
+| --- | --- |
+| Text | Edit text…, Text color, Delete |
+| Line, rectangle/ellipse, pen stroke | Line and color, Delete |
+| Mosaic | Mosaic size, Delete |
+| Empty space or the picture | Undo, Copy image, Paste image, Save, Save As, Fit to window, Reset zoom |
+
+On an object the menu holds only that object's items, with no whole-picture commands such as Save or Copy image, so they cannot be mistaken for object commands.
+
+**Tabs**
+
+| Right-click on | Menu items |
+| --- | --- |
+| A tab | Rename file (once it has a file), Save, Save As, Copy image, Show in folder (once it has a file), Close tab, Close other tabs, Close tabs to the right |
+| Empty tab-bar space | Paste image |
+
+When closing several tabs at once, each tab with unsaved changes asks first; choosing Cancel stops there and leaves the remaining tabs open.
 ## Cut and join: remove a strip from the middle
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/dark/splice.png"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/splice.png"><img src="https://raw.githubusercontent.com/codemee/fshot/main/docs/images/toolbar/splice.png" width="28" height="28" alt="Cut and join"></picture> Choose **Cut and join** (<kbd>Alt</kbd>+<kbd>J</kbd>) and drag across the picture to select a horizontal or vertical strip. Releasing the mouse removes it and joins the two sides. Handy for dropping an unimportant stretch from the middle of a screenshot.
@@ -242,7 +265,7 @@ View version and license information in About FShot: open the title-bar icon's s
 
 ## Keyboard access keys
 
-The underlined letter in a dialog button or menu item is its access key: press `Alt` + that letter on Windows and Linux, or just the letter while a menu is open. macOS has no such mechanism, so nothing is underlined there.
+The underlined letter in a menu item or a dialog that has input fields is its access key: press `Alt` + that letter on Windows and Linux, or just the letter while a menu is open. Message windows with no input field (unsaved changes, confirmations, update notice, warnings) work like Windows' own: press **just the letter** to pick a button, no `Alt` needed (`Alt` + letter works too). macOS has no such mechanism, so nothing is underlined or bound there.
 
 | Where | Access keys |
 | --- | --- |
@@ -251,4 +274,4 @@ The underlined letter in a dialog button or menu item is its access key: press `
 | Update notice | Update and restart `U`, Open download page `D`, Later `L`, Skip this version `S` |
 | Tray menu | Check for updates `U`, Automatically check `A`, Start at login `S`, Exit `X` |
 | "…" menu | Capture shortcuts `K`, Language `L`, Theme `T` |
-| Text dialog | `Alt+F` font, `Alt+S` size |
+| Text dialog | `Alt+F` opens the font list, `Alt+S` jumps to the size |

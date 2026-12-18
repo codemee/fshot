@@ -108,6 +108,7 @@
   - `TextDialog` 是文字標註的輸入對話框：多行輸入（`Ctrl+Enter` 確定）、字型與大小（6–200）、以目前顏色和大小預覽；可調整尺寸，類別屬性 `_remembered_size` 保存上次大小。樣式放在 `theme.py` 的 `QDialog#messageDialog` 規則，與 `MessageDialog` 共用外觀。
   - 顯示前依完成樣式套用後的版面與文字換行需求計算高度，固定交談窗高度並限制標題垂直延展，避免快捷鍵衝突等提示沿用過大的初始尺寸；確認、警告、儲存與更新提示共用此尺寸處理。
   - 以共用 `MessageDialog(QDialog)` 呈現確認、警告、錯誤與更新提示，提供標題、說明、小型提示圖示與明確操作按鈕；使用純文字顯示檔名及錯誤內容。
+  - `MessageDialog.addButton` 在非 macOS 為按鈕文字中的助記字母（`&S`）額外綁定單鍵 `QShortcut`，與 Windows 內建訊息窗一致；訊息窗沒有輸入欄位，所以不需要 `Alt`。同一視窗內字母重複時只綁第一個。macOS 的語系文字已去掉 `&`，因此不綁任何字母。有輸入欄位的 `TextDialog` 維持 `Alt+F`（展開字型清單 `showPopup`）與 `Alt+S`（聚焦並全選大小欄）。
   - 淺色採白底、藍色主按鈕；深色採紫底、螢光綠主按鈕。兩者共用 24px 留白及版面，具焦點與滑鼠狀態；未儲存確認的 Enter／Esc／關閉皆預設取消。訊息可選取及複製，較長內容在最高 240px 的文字區內捲動。
 
 - `annotations.py`
@@ -241,6 +242,14 @@
 
 裁剪接合（`Tool.SPLICE`）：拖曳時以兩端座標的較長方向決定軸向（`drag_span`），`paintEvent` 畫出紅色虛線矩形預覽；放開後呼叫 `ImageCanvas.splice(axis, start, end)`，以 `splice_image` 產生新底圖並走 `_edit_base`。縫隙寬度、波浪線開關、幅度（佔縫隙可容納最大幅度的百分比）與顏色放在 `DrawingSettings.splice_*`，不持久化；工具按鈕右側的下拉選單由 `main_window._populate_splice_menu` 在每次 `aboutToShow` 時重建，因此顯示目前值與語言。
 
+### 右鍵功能表
+
+- `ImageCanvas.contextMenuEvent` 不自己建功能表，只發出 `contextRequested(global_pos)`：滑鼠觸發時先以 `_item_at` 選取游標下的物件（空白處清除選取），功能表鍵則保留目前選取；拖曳或繪製進行中不發出。
+- `EditorWindow._canvas_context_menu` 依 `selected_annotation` 決定內容：選到物件時只列該物件的項目（文字：`edit_selected_text`、文字顏色；線條、矩形、手繪：線條與顏色；馬賽克：馬賽克大小；皆加上刪除），不混入針對整張圖片的指令；沒有選取時才列復原、複製影像、貼上影像、儲存、另存新檔與縮放。樣式項目都開同一個樣式面板，面板本身依物件類型停用不適用的控制項。
+- `EditorWindow._tab_context_menu` 掛在每個窗格的 `tabBar()`（`CustomContextMenu`），先啟用該窗格與頁籤再建功能表；`_close_documents` 逐一關閉並在使用者取消後停止。
+- 項目沿用工具列的 `QAction`，快捷鍵提示與停用狀態一致；與整張圖片有關的「複製」在這兩個功能表改用 `copy_image`（複製影像），避免被當成複製物件。彈出一律經 `_popup_menu`，測試以替換它避免阻塞。
+- 樣式：兩種功能表的 `objectName` 為 `contextMenu`，`theme.py` 只替它的圖示加左邊距。刪除圖示 `delete`（垃圾桶）定義在 `icons.py`。
+- 尚未支援：已存在線條的箭頭樣式與矩形的形狀（目前只影響新畫的物件），以及物件的複製、剪下與層次調整。
 ## Testing
 
 目前測試以輕量單元測試和 Qt offscreen smoke 為主：

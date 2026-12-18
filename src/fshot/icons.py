@@ -29,6 +29,7 @@ _TOOL_BOUNDS = {
     "ellipse": (5.25, 6, 13.5, 12),
     "measure": (4.5, 3.75, 15.75, 15.75),
     "text": (6, 6, 12, 12.75),
+    "delete": (5.25, 4.5, 13.5, 15),
     "mosaic": (5.25, 6, 14.25, 14.25),
     "splice": (5.25, 6, 13.5, 12),
     "style": (5.25, 8.25, 15, 12),
@@ -292,6 +293,13 @@ def _draw_tool_icon(
             painter.drawLine(4.5, y, 6.75, y)
         for x in (12, 15, 18):
             painter.drawLine(x, 19.5, x, 17.25)
+    elif name == "delete":
+        # Trash can: lid with a handle, a tapering body and two slots.
+        painter.drawLine(5.25, 6.75, 18.75, 6.75)
+        painter.drawPolyline(QPolygonF([QPointF(9.75, 6.75), QPointF(9.75, 4.5), QPointF(14.25, 4.5), QPointF(14.25, 6.75)]))
+        painter.drawPolyline(QPolygonF([QPointF(6.75, 6.75), QPointF(7.5, 19.5), QPointF(16.5, 19.5), QPointF(17.25, 6.75)]))
+        painter.drawLine(10.5, 10, 10.5, 16.5)
+        painter.drawLine(13.5, 10, 13.5, 16.5)
     elif name == "text":
         painter.drawLine(6, 6, 18, 6)
         painter.drawLine(12, 6, 12, 18.75)

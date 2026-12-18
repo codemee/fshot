@@ -222,3 +222,53 @@ def test_external_image_drop_opens_in_target_pane(editor, tmp_path):
     assert editor.tabs is first
     assert editor._current_doc().path == path
     assert second.count() == 1
+
+
+def test_close_other_and_right_tabs(editor, qt_app):
+    docs = list(editor.documents.values())
+    editor._close_documents(docs[2:])
+    assert [d.display_title for d in editor.documents.values()] == [d.display_title for d in docs[:2]]
+    editor._close_documents([d for d in editor.documents.values() if d is not docs[0]])
+    assert list(editor.documents.values()) == [docs[0]]
+
+
+def test_canvas_right_click_selects_and_asks_for_menu(editor, qt_app, monkeypatch):
+    from PySide6.QtGui import QContextMenuEvent
+    shown = []
+    monkeypatch.setattr(editor, "_popup_menu", lambda menu, pos: shown.append([a.text() for a in menu.actions()]))
+    canvas = editor._current_canvas()
+    seen = []
+    canvas.contextRequested.connect(seen.append)
+    # An empty spot has no selection, so the menu has no Delete, yet it is still requested.
+    event = QContextMenuEvent(QContextMenuEvent.Reason.Mouse, QPoint(5, 5), QPoint(5, 5))
+    canvas.contextMenuEvent(event)
+    assert len(seen) == 1
+    assert canvas.selected_annotation is None
+    assert len(shown) == 1 and editor._tr("delete") not in shown[0]
+
+
+def test_object_menu_offers_only_what_fits_the_object(editor, qt_app, monkeypatch):
+    from PySide6.QtCore import QPointF, QRectF
+    from PySide6.QtGui import QColor
+    from fshot.annotations import MosaicAnnotation, RectAnnotation, TextAnnotation
+    from fshot.settings import ShapeStyle
+
+    shown = []
+    monkeypatch.setattr(editor, "_popup_menu", lambda menu, pos: shown.append([a.text() for a in menu.actions() if a.text()]))
+    canvas = editor._current_canvas()
+    items = {
+        "text": TextAnnotation(QPointF(10, 30), "hi", QColor("red"), "Arial", 12),
+        "rect": RectAnnotation(QRectF(10, 10, 40, 30), QColor("red"), 2, ShapeStyle.RECTANGLE),
+        "mosaic": MosaicAnnotation(QRectF(10, 10, 40, 30), 6),
+    }
+    expected = {
+        "text": ["edit_text", "text_color", "delete"],
+        "rect": ["line_color", "delete"],
+        "mosaic": ["mosaic_size", "delete"],
+    }
+    for kind, item in items.items():
+        canvas._items[:] = [item]
+        canvas._selected = item
+        shown.clear()
+        editor._canvas_context_menu(canvas, QPoint(0, 0))
+        assert shown == [[editor._tr(key) for key in expected[kind]]], kind

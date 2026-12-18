@@ -175,6 +175,7 @@ def _stylesheet(mode: ThemeMode) -> str:
             QMenu { background: $panel; border: 1px solid $hover; }
             QMenu#toolbarOverflowMenu, QMenu#toolbarSettingsMenu, QMenu#shapeMenu { padding: 4px 8px; }
             QMenu::item { padding: 6px 18px; }
+            QMenu#contextMenu::icon { padding-left: 12px; }
             QMenu::item:selected { background: $hover; color: $accent; }
             QMenu QWidget { color: $text; }
             QPushButton {
@@ -326,6 +327,7 @@ def _stylesheet(mode: ThemeMode) -> str:
         QMenu { background: #ffffff; border: 1px solid #ced4da; }
         QMenu#toolbarOverflowMenu, QMenu#toolbarSettingsMenu, QMenu#shapeMenu { padding: 4px 8px; }
         QMenu::item { padding: 6px 18px; }
+        QMenu#contextMenu::icon { padding-left: 12px; }
         QMenu::item:selected { background: #e7f5ff; }
         QMenu QWidget { color: #343a40; }
         QMenu QPushButton {

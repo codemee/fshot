@@ -5,6 +5,7 @@ from contextlib import contextmanager
 import io
 import os
 import string
+import subprocess
 import sys
 import weakref
 from ctypes import wintypes
@@ -12,11 +13,12 @@ from collections.abc import Callable
 from pathlib import Path
 
 from PIL import Image
-from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QSettings, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QSettings, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
     QColor,
+    QDesktopServices,
     QIcon,
     QKeySequence,
     QPainter,
@@ -60,7 +62,7 @@ from fshot.startup_trace import mark as mark_startup
 from fshot.workspace import EditorPane, SplitWorkspace
 from fshot import __version__
 from fshot import editable_png
-from fshot.annotations import MosaicAnnotation
+from fshot.annotations import MosaicAnnotation, TextAnnotation
 from fshot.dialogs import MessageDialog
 from fshot.canvas import CANVAS_PADDING, ImageCanvas
 from fshot.document import ShotDocument, make_tab_title
@@ -546,6 +548,8 @@ class EditorWindow(QMainWindow):
         # macOS otherwise elides labels to fit before showing scroll buttons.
         pane.setElideMode(Qt.TextElideMode.ElideNone)
         pane.tabBar().setExpanding(False)
+        pane.tabBar().setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        pane.tabBar().customContextMenuRequested.connect(lambda pos: self._tab_context_menu(pane, pos))
         pane.currentChanged.connect(lambda index: self._pane_call(pane, self._current_changed, index))
         pane.tabCloseRequested.connect(lambda index: self._pane_call(pane, self._close_tab, index))
         pane.tabBarDoubleClicked.connect(lambda index: self._pane_call(pane, self._start_tab_rename, index))
@@ -704,6 +708,7 @@ class EditorWindow(QMainWindow):
         canvas.set_tool(self.active_tool)
         canvas.changed.connect(self._mark_current_dirty)
         canvas.zoomChanged.connect(self._update_zoom_display)
+        canvas.contextRequested.connect(lambda pos, canvas=canvas: self._canvas_context_menu(canvas, pos))
         area = QScrollArea()
         _align_scrollbars_to_image(area)
         area.setWidget(canvas)
@@ -2276,6 +2281,103 @@ class EditorWindow(QMainWindow):
             self._activate_pane(next(p for p in self.workspace.panes if p is not empty))
             self.workspace.remove_empty(empty)
         self._refresh_tabs()
+
+    # ------------------------------------------------------------- context menus
+
+    def _canvas_context_menu(self, canvas: ImageCanvas, global_pos: QPoint) -> None:
+        for pane in self.workspace.panes:
+            for index in range(pane.count()):
+                area = pane.widget(index)
+                if isinstance(area, QScrollArea) and area.widget() is canvas:
+                    self._activate_pane(pane)
+                    pane.setCurrentIndex(index)
+                    break
+            else:
+                continue
+            break
+        else:
+            return
+        menu = QMenu(self)
+        menu.setObjectName("contextMenu")
+        if canvas.selected_annotation is not None:
+            # Only what acts on the object: the image-wide commands would read as object ones.
+            item = canvas.selected_annotation
+            if isinstance(item, TextAnnotation):
+                menu.addAction(self.text_action.icon(), self._tr("edit_text"), canvas.edit_selected_text)
+                label = "text_color"
+            else:
+                label = "mosaic_size" if isinstance(item, MosaicAnnotation) else "line_color"
+            menu.addAction(self.style_action.icon(), self._tr(label), self._show_style_panel)
+            menu.addSeparator()
+            menu.addAction(tool_icon("delete", dark=self._is_dark_theme()), self._tr("delete"), canvas.delete_selected)
+        else:
+            for action in (self.undo_action, None, self._copy_image_action(menu), self.paste_action, None,
+                           self.save_action, self.save_as_action, None,
+                           self.zoom_fit_action, self.zoom_reset_action):
+                menu.addSeparator() if action is None else menu.addAction(action)
+        self._popup_menu(menu, global_pos)
+
+    def _copy_image_action(self, menu: QMenu) -> QAction:
+        # The toolbar's plain "Copy" means the whole image; say so where it sits among other things.
+        action = QAction(self.copy_action.icon(), self._tr("copy_image"), menu)
+        action.setShortcut(QKeySequence.StandardKey.Copy)
+        action.triggered.connect(self.copy_current)
+        return action
+
+    @staticmethod
+    def _popup_menu(menu: QMenu, global_pos: QPoint) -> None:
+        menu.exec(global_pos)
+
+    def _tab_context_menu(self, pane, pos: QPoint) -> None:
+        bar = pane.tabBar()
+        index = bar.tabAt(pos)
+        self._activate_pane(pane)
+        menu = QMenu(self)
+        menu.setObjectName("contextMenu")
+        doc = self.documents.get(index) if index >= 0 else None
+        if doc is None:
+            menu.addAction(self.paste_action)
+        else:
+            self.tabs.setCurrentIndex(index)
+            if doc.path is not None:
+                menu.addAction(self.rename_action)
+            menu.addAction(self.save_action)
+            menu.addAction(self.save_as_action)
+            menu.addAction(self._copy_image_action(menu))
+            if doc.path is not None and doc.path.exists():
+                menu.addAction(self._tr("show_in_folder"), lambda: self._show_in_folder(doc.path))
+            menu.addSeparator()
+            menu.addAction(self.close_tab_action)
+            others = menu.addAction(
+                self._tr("close_other_tabs"),
+                lambda: self._close_documents([d for d in self.documents.values() if d is not doc]),
+            )
+            others.setEnabled(self.tabs.count() > 1)
+            right = menu.addAction(
+                self._tr("close_tabs_right"),
+                lambda: self._close_documents([d for i, d in sorted(self.documents.items()) if i > index]),
+            )
+            right.setEnabled(index < self.tabs.count() - 1)
+        self._popup_menu(menu, bar.mapToGlobal(pos))
+
+    def _close_documents(self, docs: list[ShotDocument]) -> None:
+        """Close several tabs of the active pane, stopping when the user cancels one."""
+        for doc in docs:
+            index = next((i for i, d in self.documents.items() if d is doc), None)
+            if index is None:
+                continue
+            self._close_tab(index)
+            if any(d is doc for d in self.documents.values()):
+                break
+
+    @staticmethod
+    def _show_in_folder(path: Path) -> None:
+        if sys.platform == "win32":
+            subprocess.Popen(["explorer", f"/select,{path}"])
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", "-R", str(path)])
+        else:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent)))
 
     def _pick_tab(self, picker_index: int) -> None:
         if picker_index >= 0 and picker_index != self.tabs.currentIndex():
