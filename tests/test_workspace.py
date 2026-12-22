@@ -232,6 +232,23 @@ def test_close_other_and_right_tabs(editor, qt_app):
     assert list(editor.documents.values()) == [docs[0]]
 
 
+def test_discard_all_when_closing_others_keeps_the_kept_tab(editor, qt_app, monkeypatch):
+    from fshot.dialogs import MessageDialog
+    docs = list(editor.documents.values())
+    for doc in docs:
+        doc.mark_dirty()
+    asked = []
+
+    def fake_unsaved(*args, **kwargs):
+        asked.append(kwargs.get("allow_discard_all"))
+        return MessageDialog.DiscardAll
+
+    monkeypatch.setattr(MessageDialog, "unsaved", classmethod(lambda cls, *a, **k: fake_unsaved(*a, **k)))
+    editor._close_documents([d for d in editor.documents.values() if d is not docs[1]])
+    assert list(editor.documents.values()) == [docs[1]]
+    assert asked == [True]
+
+
 def test_canvas_right_click_selects_and_asks_for_menu(editor, qt_app, monkeypatch):
     from PySide6.QtGui import QContextMenuEvent
     shown = []

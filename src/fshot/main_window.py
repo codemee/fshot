@@ -986,9 +986,16 @@ class EditorWindow(QMainWindow):
             summary = self._tr("unsaved_single", title=documents[0].title)
         else:
             summary = self._tr("unsaved_many", count=len(documents))
-        allow_discard_all = message_key == "close_discard_tab" and len(self._all_documents()) > 1
+        batch = getattr(self, "_closing_batch", None)
+        if batch is not None:
+            # Closing several tabs at once: "discard all" only covers the tabs in this batch.
+            allow_discard_all = message_key == "close_discard_tab" and sum(d.is_dirty for d in batch) > 1
+            batch_help = "unsaved_batch_help"
+        else:
+            allow_discard_all = message_key == "close_discard_tab" and len(self._all_documents()) > 1
+            batch_help = "unsaved_tab_help"
         context = {
-            "close_discard_tab": "unsaved_tab_help" if allow_discard_all else "unsaved_close_help",
+            "close_discard_tab": batch_help if allow_discard_all else "unsaved_close_help",
             "update_discard_all": "unsaved_update_help",
             "quit_unsaved": "unsaved_quit_help",
         }.get(message_key, "unsaved_close_help")
@@ -998,7 +1005,10 @@ class EditorWindow(QMainWindow):
             allow_discard_all=allow_discard_all,
         )
         if reply == MessageDialog.DiscardAll and message_key == "close_discard_tab":
-            self._discard_all_tabs()
+            if batch is not None:
+                self._batch_discard = True
+            else:
+                self._discard_all_tabs()
             return True
         if reply == MessageDialog.StandardButton.Discard:
             return True
@@ -2265,7 +2275,8 @@ class EditorWindow(QMainWindow):
         doc = self.documents.get(index)
         if doc is None:
             return
-        if doc.is_dirty and not self._confirm_unsaved([doc], "close_discard_tab"):
+        if (doc.is_dirty and not getattr(self, "_batch_discard", False)
+                and not self._confirm_unsaved([doc], "close_discard_tab")):
             return
         # "Don't save any" has already removed this page along with all others.
         if self.documents.get(index) is not doc:
@@ -2362,13 +2373,19 @@ class EditorWindow(QMainWindow):
 
     def _close_documents(self, docs: list[ShotDocument]) -> None:
         """Close several tabs of the active pane, stopping when the user cancels one."""
-        for doc in docs:
-            index = next((i for i, d in self.documents.items() if d is doc), None)
-            if index is None:
-                continue
-            self._close_tab(index)
-            if any(d is doc for d in self.documents.values()):
-                break
+        self._closing_batch = docs
+        self._batch_discard = False
+        try:
+            for doc in docs:
+                index = next((i for i, d in self.documents.items() if d is doc), None)
+                if index is None:
+                    continue
+                self._close_tab(index)
+                if any(d is doc for d in self.documents.values()):
+                    break
+        finally:
+            self._closing_batch = None
+            self._batch_discard = False
 
     @staticmethod
     def _show_in_folder(path: Path) -> None:
