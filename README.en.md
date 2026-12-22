@@ -130,7 +130,7 @@ On macOS, closing and numbered selection use <kbd>⌘</kbd>; previous/next use Q
 
 Before closing tabs, closing the editor, quitting, or updating, unsaved screenshots can be saved, discarded, or kept by cancelling. Save all processes each document separately; cancelling a save or encountering a write error preserves the tabs and stops the close/update. Closing the editor leaves FShot in the system tray.
 
-When multiple images have unsaved changes, the discard button says “Don't save any.” When closing a single unsaved tab, “Don't save” closes only that tab. If other tabs exist, “Don't save any” also appears and clears image tabs across all panes while keeping the editor open; this extra option is omitted for the last remaining tab.
+When multiple images have unsaved changes, the discard button says “Don't save any.” When closing a single unsaved tab, “Don't save” closes only that tab. If other tabs exist, “Don't save any” also appears and clears image tabs across all panes while keeping the editor open; this extra option is omitted for the last remaining tab. When closing other tabs or the tabs to the right from the tab right-click menu, “Don't save any” discards only the tabs being closed and leaves the rest untouched.
 
 The left side of the status bar shows the active image dimensions in pixels (width × height). It updates when switching tabs or panes, cropping, rotating, downscaling, or undoing. Display zoom does not change these dimensions.
 
